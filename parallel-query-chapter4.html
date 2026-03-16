@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列（四）：并行聚合与 UNION ALL</title>
+    <style>
+        :root{--primary:#2563eb;--primary-light:#dbeafe;--primary-dark:#1e40af;--accent:#f59e0b;--accent-light:#fef3c7;--bg:#fff;--bg-alt:#f8fafc;--text:#1e293b;--text-light:#64748b;--border:#e2e8f0;--code-bg:#1e293b;--code-text:#e2e8f0;--success:#10b981;--danger:#ef4444}
+        *{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);line-height:1.8;font-size:16px}
+        .hero{background:linear-gradient(135deg,#1e3a5f 0%,#2563eb 60%,#3b82f6 100%);color:#fff;padding:80px 0 60px;text-align:center;position:relative;overflow:hidden}.hero::before{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") repeat}
+        .hero-content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:0 24px}.hero .series-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:4px 16px;font-size:14px;margin-bottom:20px}.hero h1{font-size:2.4em;font-weight:800;line-height:1.3;margin-bottom:16px}.hero .subtitle{font-size:1.15em;opacity:.9;max-width:600px;margin:0 auto}
+        .container{max-width:860px;margin:0 auto;padding:0 24px}article{padding:48px 0 80px}
+        h2{font-size:1.65em;font-weight:700;margin:56px 0 20px;padding-bottom:12px;border-bottom:3px solid var(--primary);display:inline-block}h3{font-size:1.25em;font-weight:600;margin:36px 0 12px;color:var(--primary-dark)}p{margin:12px 0}ul,ol{margin:12px 0 12px 24px}li{margin:6px 0}a{color:var(--primary);text-decoration:none}
+        pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:14px;line-height:1.7;position:relative}pre .lang-label{position:absolute;top:8px;right:12px;font-size:11px;color:#94a3b8;text-transform:uppercase}code{font-family:"JetBrains Mono","Fira Code",Menlo,Consolas,monospace}p code,li code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em;color:#c2410c}
+        .kw{color:#c084fc;font-weight:600}.str{color:#86efac}.num{color:#fbbf24}.cm{color:#64748b;font-style:italic}.op{color:#94a3b8}
+        .info-box{border-radius:10px;padding:20px 24px;margin:20px 0;border-left:4px solid}.info-box.tip{background:#f0fdf4;border-color:var(--success)}.info-box.tip .info-title{color:#166534}.info-box.warning{background:var(--accent-light);border-color:var(--accent)}.info-box.warning .info-title{color:#92400e}.info-box.note{background:var(--primary-light);border-color:var(--primary)}.info-box.note .info-title{color:var(--primary-dark)}.info-title{font-weight:700;margin-bottom:6px;font-size:.95em}.info-box p{margin:4px 0;font-size:.95em}
+        .table-wrap{overflow-x:auto;margin:20px 0;border-radius:10px;border:1px solid var(--border)}table{width:100%;border-collapse:collapse;font-size:.92em}thead{background:var(--bg-alt)}th{text-align:left;padding:12px 16px;font-weight:600;border-bottom:2px solid var(--border)}td{padding:10px 16px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:none}td code{background:#f1f5f9;padding:1px 5px;border-radius:3px;font-size:.9em;color:#c2410c}
+        .diagram-wrap{margin:28px 0;text-align:center}.diagram-wrap svg{max-width:100%;height:auto}.diagram-caption{font-size:.88em;color:var(--text-light);margin-top:10px}
+        .chart-container{margin:28px 0;padding:24px;background:var(--bg-alt);border-radius:12px;border:1px solid var(--border)}.chart-title{font-weight:600;font-size:1.05em;margin-bottom:16px;text-align:center}.bar-chart{width:100%}.bar-row{display:flex;align-items:center;margin:10px 0}.bar-label{width:180px;flex-shrink:0;font-size:.9em;text-align:right;padding-right:12px;font-weight:500}.bar-track{flex:1;height:32px;background:#e2e8f0;border-radius:6px;overflow:hidden}.bar-fill{height:100%;border-radius:6px;display:flex;align-items:center;padding:0 10px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}.bar-fill.serial{background:linear-gradient(90deg,#94a3b8,#64748b)}.bar-fill.parallel{background:linear-gradient(90deg,#3b82f6,#2563eb)}.bar-fill.parallel-4{background:linear-gradient(90deg,#10b981,#059669)}
+        .compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:24px 0}.compare-card{border:1px solid var(--border);border-radius:10px;padding:20px;background:var(--bg)}.compare-card h4{margin:0 0 12px}
+        .toc{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px 28px;margin:32px 0}.toc h3{margin:0 0 12px;font-size:1.1em}.toc ol{margin:0;padding-left:20px}.toc li{margin:6px 0;font-size:.95em}.toc a{color:var(--text)}
+        .series-nav{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px;margin-top:48px}.series-nav h3{margin:0 0 12px}.series-list{list-style:none;margin:0;padding:0}.series-list li{padding:8px 12px;margin:4px 0;border-radius:6px;font-size:.95em}.series-list li.current{background:var(--primary-light);font-weight:600;color:var(--primary-dark)}.series-list li.upcoming{color:var(--text-light)}
+        footer{text-align:center;padding:40px 0;color:var(--text-light);font-size:.88em;border-top:1px solid var(--border)}
+        @media(max-width:640px){.hero h1{font-size:1.6em}.compare-grid{grid-template-columns:1fr}.bar-label{width:120px;font-size:.82em}pre{font-size:12.5px;padding:14px 16px}}
+    </style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="hero-content">
+        <span class="series-tag">HashData Lightning 并行查询系列 &middot; 第四章</span>
+        <h1>并行聚合与 UNION ALL：分析查询的并行优化</h1>
+        <p class="subtitle">GROUP BY、COUNT(*)、SUM、UNION ALL —— 如何用两阶段聚合让分析查询飞起来。</p>
+    </div>
+</header>
+
+<div class="container">
+<article>
+
+<nav class="toc">
+    <h3>本文目录</h3>
+    <ol>
+        <li><a href="#why">聚合操作为什么适合并行</a></li>
+        <li><a href="#two-phase">两阶段聚合模型</a></li>
+        <li><a href="#hash-agg">Parallel Hash Agg — GROUP BY 并行</a></li>
+        <li><a href="#global-agg">无 GROUP BY 的全局聚合</a></li>
+        <li><a href="#stream-agg">Parallel Stream Agg — 流式聚合</a></li>
+        <li><a href="#union-all">Parallel UNION ALL</a></li>
+        <li><a href="#dqa">COUNT(DISTINCT) 的并行处理</a></li>
+        <li><a href="#perf">性能对比</a></li>
+        <li><a href="#guc">GUC 参数总结</a></li>
+        <li><a href="#summary">小结</a></li>
+    </ol>
+</nav>
+
+<h2 id="why">一、聚合操作为什么适合并行</h2>
+
+<p>聚合操作天然具有<strong>可分解</strong>的特性：<code>count</code> 可以先分组算再加总，<code>sum</code> 可以先局部求和再全局求和，<code>avg</code> 可以拆成 sum/count 两步。这就是 MapReduce 的思想——先在各个 Worker 上做 Partial（Map），再汇总做 Finalize（Reduce）。</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>聚合函数</th><th>Partial 阶段</th><th>Finalize 阶段</th></tr></thead>
+<tbody>
+<tr><td><code>count(*)</code></td><td>各 Worker 算局部 count</td><td>sum(局部 count)</td></tr>
+<tr><td><code>sum(x)</code></td><td>各 Worker 算局部 sum</td><td>sum(局部 sum)</td></tr>
+<tr><td><code>avg(x)</code></td><td>各 Worker 算 sum(x) 和 count(x)</td><td>sum(sum) / sum(count)</td></tr>
+<tr><td><code>min(x)</code></td><td>各 Worker 算局部 min</td><td>min(局部 min)</td></tr>
+<tr><td><code>max(x)</code></td><td>各 Worker 算局部 max</td><td>max(局部 max)</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="two-phase">二、两阶段聚合模型</h2>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+  <rect width="700" height="200" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="350" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">两阶段聚合：Partial → Finalize</text>
+  <!-- Workers doing partial -->
+  <rect x="30" y="50" width="100" height="50" rx="6" fill="#8b5cf6"/><text x="80" y="72" text-anchor="middle" font-size="10" font-weight="600" fill="#fff">Worker 0</text><text x="80" y="88" text-anchor="middle" font-size="9" fill="#ddd6fe">Partial Agg</text>
+  <rect x="150" y="50" width="100" height="50" rx="6" fill="#8b5cf6"/><text x="200" y="72" text-anchor="middle" font-size="10" font-weight="600" fill="#fff">Worker 1</text><text x="200" y="88" text-anchor="middle" font-size="9" fill="#ddd6fe">Partial Agg</text>
+  <rect x="270" y="50" width="100" height="50" rx="6" fill="#8b5cf6"/><text x="320" y="72" text-anchor="middle" font-size="10" font-weight="600" fill="#fff">Worker 2</text><text x="320" y="88" text-anchor="middle" font-size="9" fill="#ddd6fe">Partial Agg</text>
+  <!-- Arrows to Gather -->
+  <line x1="80" y1="100" x2="400" y2="125" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <line x1="200" y1="100" x2="400" y2="125" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <line x1="320" y1="100" x2="400" y2="125" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <!-- Gather -->
+  <rect x="390" y="110" width="120" height="35" rx="6" fill="#f59e0b"/><text x="450" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Gather</text>
+  <!-- Finalize -->
+  <line x1="510" y1="127" x2="545" y2="127" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arr4)"/>
+  <rect x="548" y="110" width="130" height="35" rx="6" fill="#2563eb"/><text x="613" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Finalize Agg</text>
+  <!-- Labels -->
+  <text x="200" y="130" text-anchor="middle" font-size="10" fill="#64748b">Phase 1: 各 Worker 做局部聚合</text>
+  <text x="540" y="170" text-anchor="middle" font-size="10" fill="#64748b">Phase 2: 汇总最终结果</text>
+  <defs><marker id="arr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/></marker></defs>
+</svg>
+<p class="diagram-caption">图 1：Workers 先做 Partial Aggregate，通过 Gather 汇总后执行 Finalize Aggregate</p>
+</div>
+
+<h2 id="hash-agg">三、Parallel Hash Agg — GROUP BY 并行</h2>
+
+<p>对于有 GROUP BY 的聚合，并行模式会使用两阶段 Hash 聚合：</p>
+
+<pre><code><span class="cm">-- 500万行，a 列有 10000 个不同值</span>
+<span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="str">on</span>;
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> a, count(*) <span class="kw">FROM</span> t0 <span class="kw">GROUP BY</span> a;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                         QUERY PLAN
+------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> Finalize HashAggregate
+         Group Key: a
+         -> Redistribute Motion 6:6  (slice2; segments: 6)
+               Hash Key: a
+               -> Partial HashAggregate
+                     Group Key: a
+                     -> Parallel Seq Scan on t0
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>执行流程：</p>
+<ol>
+    <li><strong>Parallel Seq Scan</strong> —— Workers 并行扫描数据</li>
+    <li><strong>Partial HashAggregate</strong> —— 每个 Worker 在本地做 GROUP BY 聚合（缩小数据量）</li>
+    <li><strong>Redistribute Motion</strong> —— 按 GROUP BY 键重分布（同一个 Group 集中到同一个进程）</li>
+    <li><strong>Finalize HashAggregate</strong> —— 最终合并同一 Group 的局部结果</li>
+</ol>
+
+<div class="info-box tip">
+    <div class="info-title">Partial 阶段的威力</div>
+    <p>如果原始数据有 500 万行，但只有 10000 个不同的 Group，那么 Partial HashAggregate 之后每个 Worker 只输出最多 10000 行。数据量从百万级缩小到万级，后续的 Redistribute 和 Finalize 的代价大幅降低。</p>
+</div>
+
+<h2 id="global-agg">四、无 GROUP BY 的全局聚合</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*), sum(b) <span class="kw">FROM</span> t0;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                   QUERY PLAN
+------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Seq Scan on t0
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>没有 GROUP BY 时更简单：每个 Worker 扫描自己负责的 Block，算出局部 count 和 sum，Gather 收集后做一次 Finalize 得到最终结果。</p>
+
+<h2 id="stream-agg">五、Parallel Stream Agg — 流式聚合</h2>
+
+<p>当输入数据<strong>已经按 GROUP BY 键排好序</strong>时，可以用流式聚合替代 Hash 聚合——不需要构建 Hash Table，直接从头到尾扫一遍即可。</p>
+
+<div class="compare-grid">
+    <div class="compare-card">
+        <h4>Hash Agg</h4>
+        <ul style="font-size:.9em;margin-left:16px">
+            <li>需要构建 Hash Table</li>
+            <li>内存消耗与 Group 数成正比</li>
+            <li>输入无需排序</li>
+            <li>适合高基数 GROUP BY</li>
+        </ul>
+    </div>
+    <div class="compare-card">
+        <h4>Stream Agg</h4>
+        <ul style="font-size:.9em;margin-left:16px">
+            <li>不需要 Hash Table</li>
+            <li>内存消耗极小（常量）</li>
+            <li>输入必须已排序</li>
+            <li>适合有索引排序的场景</li>
+        </ul>
+    </div>
+</div>
+
+<p>GUC 控制：<code>optimizer_enable_parallel_groupagg</code>（默认 on）。</p>
+
+<h2 id="union-all">六、Parallel UNION ALL</h2>
+
+<p>UNION ALL 的多个分支也可以被并行执行——不同 Worker 执行不同的分支：</p>
+
+<pre><code><span class="kw">SET</span> parallel_query_use_streaming_hashagg <span class="op">=</span> <span class="str">on</span>;
+
+<span class="kw">SELECT</span> * <span class="kw">FROM</span> orders_2023
+<span class="kw">UNION ALL</span>
+<span class="kw">SELECT</span> * <span class="kw">FROM</span> orders_2024;
+</code><span class="lang-label">SQL</span></pre>
+
+<div class="info-box note">
+    <div class="info-title">启用条件</div>
+    <p>Parallel UNION ALL 需要额外设置 <code>parallel_query_use_streaming_hashagg = on</code>（默认 off）。开启后，优化器会尝试让不同的 Worker 并行执行 UNION ALL 的各个分支，而不是串行依次执行。</p>
+</div>
+
+<h2 id="dqa">七、COUNT(DISTINCT) 的并行处理</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> b, count(<span class="kw">distinct</span> a) <span class="kw">FROM</span> t1 <span class="kw">GROUP BY</span> b;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                            QUERY PLAN
+------------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> GroupAggregate
+         Group Key: b
+         -> Sort
+               Sort Key: b
+               -> Redistribute Motion 6:6
+                     Hash Key: b
+                     -> Parallel Seq Scan on t1
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p><code>COUNT(DISTINCT)</code> 不能简单地拆分为 Partial + Finalize（因为"去重"需要看到全局数据）。但底层扫描依然是 <code>Parallel Seq Scan</code>，扫描阶段仍然享受并行加速。数据通过 Redistribute Motion 按 GROUP BY 键重分布后，在每个进程内做 Sort + GroupAggregate + 去重。</p>
+
+<h2 id="perf">八、性能对比</h2>
+
+<div class="chart-container">
+    <div class="chart-title">GROUP BY 聚合耗时对比 — 500 万行, 10000 Groups</div>
+    <div class="bar-chart">
+        <div class="bar-row"><span class="bar-label">HashAgg (串行)</span><div class="bar-track"><div class="bar-fill serial" style="width:100%">~2800 ms</div></div></div>
+        <div class="bar-row"><span class="bar-label">Parallel (2 Workers)</span><div class="bar-track"><div class="bar-fill parallel" style="width:48%">~1350 ms</div></div></div>
+        <div class="bar-row"><span class="bar-label">Parallel (4 Workers)</span><div class="bar-track"><div class="bar-fill parallel-4" style="width:28%">~780 ms</div></div></div>
+    </div>
+    <p style="font-size:.82em;color:#64748b;text-align:center;margin-top:12px">* 示意数据。Partial Agg 大幅缩小 Redistribute 的数据量，对高基数 GROUP BY 效果尤其明显。</p>
+</div>
+
+<h2 id="guc">九、GUC 参数总结</h2>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>参数</th><th>默认值</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>optimizer_enable_parallel_hashagg</code></td><td><code>on</code></td><td>允许并行 Hash 聚合</td></tr>
+<tr><td><code>optimizer_enable_parallel_groupagg</code></td><td><code>on</code></td><td>允许并行 Group/Stream 聚合</td></tr>
+<tr><td><code>optimizer_enable_hashagg</code></td><td><code>on</code></td><td>是否使用 Hash 聚合（影响串行和并行）</td></tr>
+<tr><td><code>parallel_query_use_streaming_hashagg</code></td><td><code>off</code></td><td>启用并行 UNION ALL + streaming hashagg</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="summary">十、小结</h2>
+
+<ol>
+    <li><strong>两阶段聚合</strong>（Partial + Finalize）是并行聚合的核心思想，适用于 count/sum/avg/min/max。</li>
+    <li><strong>Parallel Hash Agg</strong> 适合高基数 GROUP BY，Partial 阶段能大幅缩小数据量。</li>
+    <li><strong>全局聚合</strong>（无 GROUP BY）每个 Worker 算局部值，最后一步 Finalize 即可。</li>
+    <li><strong>COUNT(DISTINCT)</strong> 的扫描部分仍可并行，但去重需要全局视角。</li>
+    <li><strong>Parallel UNION ALL</strong> 需要开启 <code>parallel_query_use_streaming_hashagg</code>。</li>
+</ol>
+
+<p>下一章是本系列的重头戏——<strong>分区表的并行查询</strong>，Dynamic Scan、Partition Pruning、Worker 认领分区，三层并行度叠加。</p>
+
+<nav class="series-nav">
+    <h3>HashData Lightning 并行查询系列</h3>
+    <ul class="series-list">
+        <li class="upcoming">第一章：初识并行查询 — 从单线程到多 Worker 的性能飞跃</li>
+        <li class="upcoming">第二章：并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</li>
+        <li class="upcoming">第三章：并行 Join — 大表关联的并行加速</li>
+        <li class="current">&#10148; 第四章：并行聚合与 UNION ALL — 分析查询的并行优化（本文）</li>
+        <li class="upcoming">第五章：分区表的并行查询 — Dynamic Scan 与 Partition Pruning</li>
+        <li class="upcoming">第六章：并行查询调优实战指南</li>
+        <li class="upcoming">第七章（进阶）：深入 ORCA — 并行计划的生成之路</li>
+    </ul>
+</nav>
+
+</article>
+</div>
+<footer><div class="container"><p>HashData Lightning &middot; Built on Apache Cloudberry (Incubating)</p></div></footer>
+</body>
+</html>

@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列（七）：深入 ORCA — 并行计划的生成之路</title>
+    <style>
+        :root{--primary:#2563eb;--primary-light:#dbeafe;--primary-dark:#1e40af;--accent:#f59e0b;--accent-light:#fef3c7;--bg:#fff;--bg-alt:#f8fafc;--text:#1e293b;--text-light:#64748b;--border:#e2e8f0;--code-bg:#1e293b;--code-text:#e2e8f0;--success:#10b981;--danger:#ef4444}*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);line-height:1.8;font-size:16px}
+        .hero{background:linear-gradient(135deg,#1e3a5f 0%,#2563eb 60%,#3b82f6 100%);color:#fff;padding:80px 0 60px;text-align:center;position:relative;overflow:hidden}.hero::before{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") repeat}.hero-content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:0 24px}.hero .series-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:4px 16px;font-size:14px;margin-bottom:20px}.hero h1{font-size:2.4em;font-weight:800;line-height:1.3;margin-bottom:16px}.hero .subtitle{font-size:1.15em;opacity:.9;max-width:600px;margin:0 auto}
+        .container{max-width:860px;margin:0 auto;padding:0 24px}article{padding:48px 0 80px}h2{font-size:1.65em;font-weight:700;margin:56px 0 20px;padding-bottom:12px;border-bottom:3px solid var(--primary);display:inline-block}h3{font-size:1.25em;font-weight:600;margin:36px 0 12px;color:var(--primary-dark)}h4{font-size:1.05em;font-weight:600;margin:24px 0 8px;color:var(--text)}p{margin:12px 0}ul,ol{margin:12px 0 12px 24px}li{margin:6px 0}a{color:var(--primary);text-decoration:none}
+        pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:14px;line-height:1.7;position:relative}pre .lang-label{position:absolute;top:8px;right:12px;font-size:11px;color:#94a3b8;text-transform:uppercase}code{font-family:"JetBrains Mono","Fira Code",Menlo,Consolas,monospace}p code,li code,td code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em;color:#c2410c}
+        .kw{color:#c084fc;font-weight:600}.str{color:#86efac}.num{color:#fbbf24}.cm{color:#64748b;font-style:italic}.op{color:#94a3b8}.tp{color:#67e8f9}
+        .info-box{border-radius:10px;padding:20px 24px;margin:20px 0;border-left:4px solid}.info-box.tip{background:#f0fdf4;border-color:var(--success)}.info-box.tip .info-title{color:#166534}.info-box.warning{background:var(--accent-light);border-color:var(--accent)}.info-box.warning .info-title{color:#92400e}.info-box.note{background:var(--primary-light);border-color:var(--primary)}.info-box.note .info-title{color:var(--primary-dark)}.info-title{font-weight:700;margin-bottom:6px;font-size:.95em}.info-box p{margin:4px 0;font-size:.95em}
+        .table-wrap{overflow-x:auto;margin:20px 0;border-radius:10px;border:1px solid var(--border)}table{width:100%;border-collapse:collapse;font-size:.92em}thead{background:var(--bg-alt)}th{text-align:left;padding:12px 16px;font-weight:600;border-bottom:2px solid var(--border)}td{padding:10px 16px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:none}
+        .diagram-wrap{margin:28px 0;text-align:center}.diagram-wrap svg{max-width:100%;height:auto}.diagram-caption{font-size:.88em;color:var(--text-light);margin-top:10px}
+        .chart-container{margin:28px 0;padding:24px;background:var(--bg-alt);border-radius:12px;border:1px solid var(--border)}.chart-title{font-weight:600;font-size:1.05em;margin-bottom:16px;text-align:center}
+        .toc{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px 28px;margin:32px 0}.toc h3{margin:0 0 12px;font-size:1.1em}.toc ol{margin:0;padding-left:20px}.toc li{margin:6px 0;font-size:.95em}.toc a{color:var(--text)}
+        .series-nav{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px;margin-top:48px}.series-nav h3{margin:0 0 12px}.series-list{list-style:none;margin:0;padding:0}.series-list li{padding:8px 12px;margin:4px 0;border-radius:6px;font-size:.95em}.series-list li.current{background:var(--primary-light);font-weight:600;color:var(--primary-dark)}.series-list li.upcoming{color:var(--text-light)}
+        .formula-box{background:#f8fafc;border:2px solid var(--primary-light);border-radius:10px;padding:20px 24px;margin:20px 0;text-align:center;font-family:"JetBrains Mono","Fira Code",monospace;font-size:15px;line-height:2}
+        .pipeline-step{display:flex;align-items:center;margin:8px 0;gap:12px}.pipeline-step .step-num{width:36px;height:36px;border-radius:50%;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0}.pipeline-step .step-content{flex:1;background:var(--bg-alt);border-radius:8px;padding:12px 16px;border:1px solid var(--border)}.pipeline-step .step-content h5{margin:0 0 4px;font-size:.95em;color:var(--primary-dark)}.pipeline-step .step-content p{margin:0;font-size:.88em;color:var(--text-light)}
+        .card-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}.card{border-radius:10px;border:1px solid var(--border);padding:20px;background:var(--bg)}.card h4{font-size:1em;margin-bottom:8px;color:var(--primary-dark)}.card p{font-size:.9em;margin:4px 0}
+        footer{text-align:center;padding:40px 0;color:var(--text-light);font-size:.88em;border-top:1px solid var(--border)}
+        @media(max-width:640px){.hero h1{font-size:1.6em}pre{font-size:12.5px;padding:14px 16px}.card-grid{grid-template-columns:1fr}}
+    </style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="hero-content">
+        <span class="series-tag">HashData Lightning 并行查询系列 &middot; 第七章（进阶）</span>
+        <h1>深入 ORCA — 并行计划的生成之路</h1>
+        <p class="subtitle">从 Logical Operator 到 Physical Plan，拆解 ORCA 优化器如何"决定"使用并行。</p>
+    </div>
+</header>
+
+<div class="container">
+<article>
+
+<nav class="toc">
+    <h3>本文目录</h3>
+    <ol>
+        <li><a href="#pipeline">ORCA 优化管线总览</a></li>
+        <li><a href="#xform">Xform 变换规则 — 并行算子的"出生"</a></li>
+        <li><a href="#operators">并行物理算子全景</a></li>
+        <li><a href="#cost">Cost Model — 如何给并行方案定价</a></li>
+        <li><a href="#properties">Distribution 与 Worker 属性传递</a></li>
+        <li><a href="#dxl">DXL 表示与翻译</a></li>
+        <li><a href="#executor">从 DXL 到 PostgreSQL 执行器</a></li>
+        <li><a href="#debug">调试技巧</a></li>
+        <li><a href="#summary">总结</a></li>
+    </ol>
+</nav>
+
+<div class="info-box note">
+    <p class="info-title">阅读提示</p>
+    <p>本章面向对数据库内核感兴趣的技术爱好者和贡献者。会涉及 ORCA 的 C++ 源码结构、Xform 规则、Cost Model 公式等内部实现细节。如果你只关心如何使用并行查询，前六章已经足够了。</p>
+</div>
+
+<h2 id="pipeline">一、ORCA 优化管线总览</h2>
+
+<p>ORCA 是 Lightning（Cloudberry）的 C++ 优化器。它和 PostgreSQL 原生的 Planner 是完全独立的两套系统。一条 SQL 在 ORCA 里要经过这样的旅程：</p>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 750 320" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="750" height="320" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="375" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">ORCA 优化器管线 (Pipeline)</text>
+
+    <!-- SQL Input -->
+    <rect x="30" y="55" width="100" height="40" rx="6" fill="#94a3b8"/><text x="80" y="80" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">SQL Query</text>
+    <line x1="130" y1="75" x2="160" y2="75" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- DXL -->
+    <rect x="160" y="55" width="100" height="40" rx="6" fill="#8b5cf6"/><text x="210" y="80" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">DXL (XML)</text>
+    <line x1="260" y1="75" x2="290" y2="75" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- Logical Expression -->
+    <rect x="290" y="55" width="140" height="40" rx="6" fill="#2563eb"/><text x="360" y="80" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Logical Expression</text>
+    <line x1="360" y1="95" x2="360" y2="120" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- Memo -->
+    <rect x="230" y="120" width="260" height="120" rx="10" fill="#fff" stroke="#2563eb" stroke-width="2"/>
+    <text x="360" y="142" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">Memo (Search Space)</text>
+
+    <!-- 3 phases -->
+    <rect x="245" y="152" width="100" height="30" rx="4" fill="#dbeafe" stroke="#93c5fd"/><text x="295" y="172" text-anchor="middle" font-size="10" font-weight="600" fill="#1e40af">Exploration</text>
+    <rect x="355" y="152" width="120" height="30" rx="4" fill="#c7d2fe" stroke="#818cf8"/><text x="415" y="172" text-anchor="middle" font-size="10" font-weight="600" fill="#4338ca">Implementation</text>
+    <rect x="275" y="192" width="170" height="30" rx="4" fill="#fef3c7" stroke="#fbbf24"/><text x="360" y="212" text-anchor="middle" font-size="10" font-weight="600" fill="#92400e">Optimization (Cost)</text>
+
+    <!-- Arrow out of Memo -->
+    <line x1="360" y1="240" x2="360" y2="265" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- Physical Expression -->
+    <rect x="280" y="265" width="160" height="40" rx="6" fill="#10b981"/><text x="360" y="290" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Physical Expression</text>
+    <line x1="440" y1="285" x2="470" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- DXL Physical -->
+    <rect x="470" y="265" width="120" height="40" rx="6" fill="#8b5cf6"/><text x="530" y="290" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">DXL (Physical)</text>
+    <line x1="590" y1="285" x2="620" y2="285" stroke="#64748b" stroke-width="2" marker-end="url(#a3)"/>
+
+    <!-- PlannedStmt -->
+    <rect x="620" y="265" width="110" height="40" rx="6" fill="#ef4444"/><text x="675" y="290" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">PlannedStmt</text>
+
+    <!-- Labels -->
+    <text x="145" y="50" font-size="9" fill="#64748b">Parser</text>
+    <text x="275" y="50" font-size="9" fill="#64748b">DXL→Expr</text>
+    <text x="455" y="260" font-size="9" fill="#64748b">Expr→DXL</text>
+    <text x="605" y="260" font-size="9" fill="#64748b">DXL→Plan</text>
+
+    <!-- Highlight: where parallel happens -->
+    <rect x="230" y="145" width="260" height="82" rx="6" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6,3"/>
+    <text x="610" y="185" font-size="10" font-weight="600" fill="#f59e0b">并行算子在此阶段诞生</text>
+    <line x1="490" y1="186" x2="597" y2="186" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4,2"/>
+
+    <defs><marker id="a3" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/></marker></defs>
+</svg>
+<p class="diagram-caption">图 1：ORCA 管线 — 并行算子在 Memo 的 Implementation 阶段通过 Xform 规则生成</p>
+</div>
+
+<p>关键点在 <strong>Memo</strong>。Memo 是 ORCA 的搜索空间数据结构（类似 Cascades 框架）。优化分为三个阶段：</p>
+
+<ol>
+    <li><strong>Exploration</strong>：应用逻辑变换规则（如 Join 交换律），生成等价的逻辑表达式。</li>
+    <li><strong>Implementation</strong>：将逻辑算子转换为物理算子。<strong>并行算子就是在这个阶段被引入的</strong> —— 通过一系列 Xform 规则，把 <code>LogicalGet</code> 变成 <code>PhysicalParallelTableScan</code>，把 <code>LogicalInnerJoin</code> 变成 <code>PhysicalParallelInnerHashJoin</code>，等等。</li>
+    <li><strong>Optimization</strong>：用 Cost Model 给每个物理方案打分，选出 Cost 最低的。</li>
+</ol>
+
+<h2 id="xform">二、Xform 变换规则 — 并行算子的"出生"</h2>
+
+<p>ORCA 的 Xform（Transformation）是把一种算子变成另一种算子的规则。并行计划的核心就是 12 条 Xform 规则：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>类别</th><th>Xform 规则</th><th>逻辑算子 → 物理算子</th></tr></thead>
+<tbody>
+<tr><td rowspan="5"><strong>Scan</strong></td><td><code>CXformGet2ParallelTableScan</code></td><td>LogicalGet → ParallelTableScan</td></tr>
+<tr><td><code>CXformIndexGet2ParallelIndexScan</code></td><td>LogicalIndexGet → ParallelIndexScan</td></tr>
+<tr><td><code>CXformIndexOnlyGet2ParallelIndexOnlyScan</code></td><td>LogicalIndexOnlyGet → ParallelIndexOnlyScan</td></tr>
+<tr><td><code>CXformDynamicGet2ParallelDynamicTableScan</code></td><td>LogicalDynamicGet → ParallelDynamicTableScan</td></tr>
+<tr><td><code>CXformDynamicGet2ParallelAppendTableScan</code></td><td>LogicalDynamicGet → ParallelAppendTableScan</td></tr>
+<tr><td rowspan="5"><strong>Join</strong></td><td><code>CXformInnerJoin2ParallelHashJoin</code></td><td>InnerJoin → ParallelInnerHashJoin</td></tr>
+<tr><td><code>CXformLeftOuterJoin2ParallelHashJoin</code></td><td>LeftOuterJoin → ParallelLeftOuterHashJoin</td></tr>
+<tr><td><code>CXformLeftSemiJoin2ParallelHashJoin</code></td><td>LeftSemiJoin → ParallelLeftSemiHashJoin</td></tr>
+<tr><td><code>CXformLeftAntiSemiJoin2ParallelHashJoin</code></td><td>LeftAntiSemiJoin → ParallelLeftAntiSemiHashJoin</td></tr>
+<tr><td><code>CXformLeftAntiSemiJoinNotIn2ParallelHashJoin</code></td><td>LeftAntiSemiJoinNotIn → ParallelLeftAntiSemiHashJoinNotIn</td></tr>
+<tr><td rowspan="2"><strong>Agg</strong></td><td><code>CXformGbAgg2ParallelHashAgg</code></td><td>GbAgg → ParallelHashAgg</td></tr>
+<tr><td><code>CXformGbAgg2ParallelStreamAgg</code></td><td>GbAgg → ParallelStreamAgg</td></tr>
+</tbody>
+</table>
+</div>
+
+<p>每条 Xform 的核心逻辑很简单：检查前置条件（GUC 开关、表大小等），满足就在 Memo 中添加一个新的物理备选方案。以 <code>CXformGet2ParallelTableScan</code> 为例，大致流程是：</p>
+
+<pre><code><span class="cm">// 伪代码 — CXformGet2ParallelTableScan::Transform()</span>
+<span class="kw">void</span> Transform(CXformContext *pxfctxt, CExpression *pexpr) {
+    <span class="cm">// 1. 检查 enable_parallel GUC</span>
+    <span class="kw">if</span> (!enable_parallel) <span class="kw">return</span>;
+
+    <span class="cm">// 2. 获取 max_parallel_workers_per_gather</span>
+    ULONG workers = max_parallel_workers_per_gather;
+    <span class="kw">if</span> (workers == <span class="num">0</span>) <span class="kw">return</span>;
+
+    <span class="cm">// 3. 从逻辑 Get 提取表描述</span>
+    CLogicalGet *popGet = CLogicalGet::PopConvert(pexpr->Pop());
+    CTableDescriptor *ptabdesc = popGet->Ptabdesc();
+
+    <span class="cm">// 4. 创建 ParallelTableScan 物理算子</span>
+    CPhysicalParallelTableScan *pop =
+        GPOS_NEW(mp) CPhysicalParallelTableScan(
+            mp, ptabdesc, workers, ...);
+
+    <span class="cm">// 5. 添加到 Memo 作为备选方案</span>
+    pxfres->Add(GPOS_NEW(mp) CExpression(mp, pop, ...));
+}
+</code><span class="lang-label">C++ (simplified)</span></pre>
+
+<div class="info-box tip">
+    <p class="info-title">为什么是"备选方案"？</p>
+    <p>Xform 只是把并行算子<em>添加到 Memo</em>，并不意味着最终一定会选择它。串行方案（如 <code>CXformGet2TableScan</code> 生成的普通 TableScan）也在 Memo 中。最终由 Cost Model 在 Optimization 阶段做选择。这就是 Cascades 框架的精髓——穷举所有可能，择优选取。</p>
+</div>
+
+<h3>2.1 Xform 注册</h3>
+
+<p>所有 Xform 在 <code>CXformFactory::Instantiate()</code> 中注册，大致如下：</p>
+
+<pre><code><span class="cm">// CXformFactory.cpp — 并行 Xform 注册</span>
+Add(GPOS_NEW(m_mp) CXformGet2ParallelTableScan(m_mp));
+Add(GPOS_NEW(m_mp) CXformIndexGet2ParallelIndexScan(m_mp));
+Add(GPOS_NEW(m_mp) CXformDynamicGet2ParallelAppendTableScan(m_mp));
+Add(GPOS_NEW(m_mp) CXformDynamicGet2ParallelDynamicTableScan(m_mp));
+Add(GPOS_NEW(m_mp) CXformIndexOnlyGet2ParallelIndexOnlyScan(m_mp));
+Add(GPOS_NEW(m_mp) CXformGbAgg2ParallelHashAgg(m_mp));
+Add(GPOS_NEW(m_mp) CXformGbAgg2ParallelStreamAgg(m_mp));
+Add(GPOS_NEW(m_mp) CXformInnerJoin2ParallelHashJoin(m_mp));
+Add(GPOS_NEW(m_mp) CXformLeftOuterJoin2ParallelHashJoin(m_mp));
+Add(GPOS_NEW(m_mp) CXformLeftSemiJoin2ParallelHashJoin(m_mp));
+Add(GPOS_NEW(m_mp) CXformLeftAntiSemiJoin2ParallelHashJoin(m_mp));
+Add(GPOS_NEW(m_mp) CXformLeftAntiSemiJoinNotIn2ParallelHashJoin(m_mp));
+</code><span class="lang-label">C++</span></pre>
+
+<h2 id="operators">三、并行物理算子全景</h2>
+
+<p>ORCA 中的并行物理算子（<code>CPhysicalParallel*</code>）与普通物理算子的最大区别在于：它们携带了 <strong>Worker 数量</strong>信息，并且输出的 Distribution 属性是 <code>CDistributionSpecWorkerRandom</code>（而不是普通的 Hash 或 Random）。</p>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 750 380" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="750" height="380" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="375" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">并行物理算子族谱</text>
+
+    <!-- CPhysical -->
+    <rect x="275" y="45" width="200" height="36" rx="6" fill="#94a3b8"/><text x="375" y="68" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">CPhysical (base class)</text>
+
+    <!-- Scan branch -->
+    <line x1="300" y1="81" x2="300" y2="100" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="300" y1="100" x2="120" y2="100" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="120" y1="100" x2="120" y2="115" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="20" y="115" width="200" height="30" rx="5" fill="#2563eb"/><text x="120" y="135" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelTableScan</text>
+    <rect x="20" y="155" width="200" height="30" rx="5" fill="#3b82f6"/><text x="120" y="175" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelIndexScan</text>
+    <rect x="20" y="195" width="200" height="30" rx="5" fill="#60a5fa"/><text x="120" y="215" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelIndexOnlyScan</text>
+    <rect x="20" y="235" width="200" height="30" rx="5" fill="#93c5fd"/><text x="120" y="255" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelDynamicTableScan</text>
+    <rect x="20" y="275" width="200" height="30" rx="5" fill="#bfdbfe"/><text x="120" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelAppendTableScan</text>
+    <text x="120" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">Scan (5 种)</text>
+
+    <!-- Join branch -->
+    <line x1="375" y1="81" x2="375" y2="115" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="275" y="115" width="200" height="30" rx="5" fill="#10b981"/><text x="375" y="135" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelInnerHashJoin</text>
+    <rect x="275" y="155" width="200" height="30" rx="5" fill="#34d399"/><text x="375" y="175" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelLeftOuterHashJoin</text>
+    <rect x="275" y="195" width="200" height="30" rx="5" fill="#6ee7b7"/><text x="375" y="215" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelLeftSemiHashJoin</text>
+    <rect x="275" y="235" width="200" height="30" rx="5" fill="#a7f3d0"/><text x="375" y="255" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelLeftAntiSemiHashJoin</text>
+    <rect x="275" y="275" width="200" height="30" rx="5" fill="#d1fae5"/><text x="375" y="295" text-anchor="middle" font-size="10" font-weight="600" fill="#065f46">ParallelLeftAntiSemiHashJoinNotIn</text>
+    <text x="375" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">Join (5 种)</text>
+
+    <!-- Agg branch -->
+    <line x1="450" y1="81" x2="450" y2="100" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="450" y1="100" x2="630" y2="100" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="630" y1="100" x2="630" y2="115" stroke="#94a3b8" stroke-width="2"/>
+    <rect x="530" y="115" width="200" height="30" rx="5" fill="#f59e0b"/><text x="630" y="135" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelHashAgg</text>
+    <rect x="530" y="155" width="200" height="30" rx="5" fill="#fbbf24"/><text x="630" y="175" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ParallelStreamAgg</text>
+    <text x="630" y="210" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">Agg (2 种)</text>
+
+    <!-- Other -->
+    <rect x="530" y="235" width="200" height="30" rx="5" fill="#e2e8f0" stroke="#94a3b8"/><text x="630" y="255" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">ParallelUnionAll</text>
+    <rect x="530" y="275" width="200" height="30" rx="5" fill="#e2e8f0" stroke="#94a3b8"/><text x="630" y="295" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">ParallelPartitionSelector</text>
+    <text x="630" y="330" text-anchor="middle" font-size="11" font-weight="600" fill="#64748b">Other (2 种)</text>
+
+    <!-- Total count -->
+    <rect x="250" y="345" width="250" height="30" rx="15" fill="#1e293b"/><text x="375" y="365" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">共 14 个并行物理算子</text>
+</svg>
+<p class="diagram-caption">图 2：ORCA 中的 14 个并行物理算子，分为 Scan、Join、Agg 三大类</p>
+</div>
+
+<p>每个并行物理算子都需要实现这些关键方法：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>方法</th><th>作用</th><th>并行算子的特殊行为</th></tr></thead>
+<tbody>
+<tr><td><code>Eopid()</code></td><td>返回算子 ID</td><td>返回 <code>EopPhysicalParallel*</code> 枚举值</td></tr>
+<tr><td><code>PdsDerive()</code></td><td>推导数据分布属性</td><td>返回 <code>CDistributionSpecWorkerRandom</code></td></tr>
+<tr><td><code>PosDerive()</code></td><td>推导排序属性</td><td>返回空 COrderSpec（并行破坏顺序）</td></tr>
+<tr><td><code>PrsDerive()</code></td><td>推导可重复扫描属性</td><td>返回 <code>ErtNone</code>（不可重复扫描）</td></tr>
+<tr><td><code>FValidContext()</code></td><td>检查上下文是否有效</td><td>拒绝成为 NL Join 的内侧子树</td></tr>
+<tr><td><code>UlWorkers()</code></td><td>返回 Worker 数量</td><td>来自 GUC <code>max_parallel_workers_per_gather</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="info-box warning">
+    <p class="info-title">为什么并行算子不能在 NL Join 内侧？</p>
+    <p>Nested Loop Join 的内侧需要被多次重复扫描（对外侧的每一行都扫一遍内侧）。但并行扫描使用了共享的 Block Range 分配器，扫描过的块不会再分配，所以无法重复扫描。<code>FValidContext()</code> 会在遇到 NL Join 内侧时返回 false，阻止优化器选择这种不合法的组合。</p>
+</div>
+
+<h2 id="cost">四、Cost Model — 如何给并行方案定价</h2>
+
+<p>ORCA 的 Cost Model 在 <code>CCostModelGPDB.cpp</code> 中。并行方案的定价核心思想很简单：</p>
+
+<div class="formula-box">
+    parallel_cost = base_cost / (workers &times; efficiency) + startup_cost
+</div>
+
+<p>其中三个要素：</p>
+
+<h3>4.1 Base Cost（基础成本）</h3>
+
+<p>就是不考虑并行时的串行成本。不同算子有不同的基础成本公式：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>算子类别</th><th>Base Cost 公式</th></tr></thead>
+<tbody>
+<tr><td>Table Scan</td><td>pages &times; seq_page_cost + rows &times; cpu_tuple_cost</td></tr>
+<tr><td>Index Scan</td><td>index_pages &times; random_page_cost + rows &times; cpu_index_tuple_cost</td></tr>
+<tr><td>Hash Join</td><td>build_cost + probe_cost + hash_cost</td></tr>
+<tr><td>Hash Agg</td><td>input_rows &times; group_cols &times; hash_unit_cost + output_rows &times; width &times; output_unit_cost</td></tr>
+<tr><td>Stream Agg</td><td>input_rows &times; width &times; proc_unit_cost + output_rows &times; width &times; output_unit_cost</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>4.2 Parallel Efficiency（并行效率）</h3>
+
+<p>随着 Worker 数增加，效率逐渐衰减（因为锁争抢、共享内存同步等开销）：</p>
+
+<pre><code><span class="cm">// CCostModelGPDB.cpp — CalculateParallelEfficiency()</span>
+<span class="tp">CDouble</span> CalculateParallelEfficiency(<span class="tp">ULONG</span> ulWorkers)
+{
+    <span class="kw">if</span> (ulWorkers <= <span class="num">1</span>) <span class="kw">return</span> <span class="num">1.0</span>;
+
+    <span class="cm">// 对数衰减模型</span>
+    <span class="tp">double</span> dLogWorkers = std::log2((<span class="tp">double</span>)ulWorkers);
+    <span class="kw">return</span> CDouble(<span class="num">1.0</span> / (<span class="num">1.0</span> + <span class="num">0.1</span> * dLogWorkers));
+}
+</code><span class="lang-label">C++</span></pre>
+
+<div class="chart-container">
+    <div class="chart-title">Workers vs Effective Speedup（考虑效率衰减）</div>
+    <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;text-align:center;font-size:13px;margin-top:12px">
+        <div style="background:#dbeafe;padding:12px;border-radius:8px"><strong>2W</strong><br>efficiency=0.91<br><span style="color:var(--primary);font-weight:700">1.82x</span></div>
+        <div style="background:#dbeafe;padding:12px;border-radius:8px"><strong>4W</strong><br>efficiency=0.83<br><span style="color:var(--primary);font-weight:700">3.33x</span></div>
+        <div style="background:#c7d2fe;padding:12px;border-radius:8px"><strong>6W</strong><br>efficiency=0.79<br><span style="color:var(--primary);font-weight:700">4.76x</span></div>
+        <div style="background:#c7d2fe;padding:12px;border-radius:8px"><strong>8W</strong><br>efficiency=0.77<br><span style="color:var(--primary);font-weight:700">6.15x</span></div>
+        <div style="background:#e0e7ff;padding:12px;border-radius:8px"><strong>16W</strong><br>efficiency=0.71<br><span style="color:var(--primary);font-weight:700">11.4x</span></div>
+    </div>
+</div>
+
+<h3>4.3 Worker Startup Cost（启动成本）</h3>
+
+<pre><code><span class="cm">// CCostModelGPDB.cpp — GetWorkerStartupCost()</span>
+<span class="tp">CDouble</span> GetWorkerStartupCost(<span class="kw">const</span> CCostModelGPDB *pcmgpdb, <span class="tp">ULONG</span> ulWorkers)
+{
+    <span class="kw">if</span> (ulWorkers <= <span class="num">1</span>) <span class="kw">return</span> <span class="num">0.0</span>;
+
+    <span class="cm">// 使用 PostgreSQL 的 parallel_setup_cost（默认 1000）</span>
+    <span class="cm">// 通过 0.001 系数转换到 ORCA 的 Cost 尺度</span>
+    <span class="kw">const</span> <span class="tp">double</span> PG_TO_ORCA = <span class="num">0.001</span>;
+    <span class="kw">return</span> CDouble(parallel_setup_cost * PG_TO_ORCA);
+}
+</code><span class="lang-label">C++</span></pre>
+
+<div class="info-box note">
+    <p class="info-title">Cost 尺度转换</p>
+    <p>ORCA 内部的 Cost 单位和 PostgreSQL 不同（大约差 1000 倍），所以 <code>parallel_setup_cost</code> 要乘以 0.001 才能在 ORCA 的 Cost 空间里使用。这也是为什么 ORCA 的 EXPLAIN Cost 数字和 PostgreSQL Planner 看起来很不一样。</p>
+</div>
+
+<h3>4.4 Cost 比较示例</h3>
+
+<p>假设一张表有 10000 行，串行扫描 base cost = 100：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>方案</th><th>Workers</th><th>Efficiency</th><th>Scan Cost</th><th>Startup</th><th>Total Cost</th></tr></thead>
+<tbody>
+<tr><td>串行 Seq Scan</td><td>0</td><td>-</td><td>100</td><td>0</td><td><strong>100.0</strong></td></tr>
+<tr><td>Parallel (2W)</td><td>2</td><td>0.91</td><td>100/(2&times;0.91)=54.9</td><td>1.0</td><td><strong>55.9</strong></td></tr>
+<tr><td>Parallel (4W)</td><td>4</td><td>0.83</td><td>100/(4&times;0.83)=30.1</td><td>1.0</td><td><strong>31.1</strong></td></tr>
+<tr><td>Parallel (8W)</td><td>8</td><td>0.77</td><td>100/(8&times;0.77)=16.2</td><td>1.0</td><td><strong>17.2</strong></td></tr>
+</tbody>
+</table>
+</div>
+
+<p>可以看到，4 Worker 方案的 Cost（31.1）远低于串行（100），但 8 Worker 的收益增幅已经变小了。这就是为什么 Cost Model 不会盲目选择"越多 Worker 越好"。</p>
+
+<h2 id="properties">五、Distribution 与 Worker 属性传递</h2>
+
+<p>ORCA 有一套<strong>属性传递</strong>（Property Enforcement）机制，确保计划树中每个节点的输入/输出属性一致。并行算子引入了一种新的 Distribution 属性：<code>CDistributionSpecWorkerRandom</code>。</p>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 260" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="700" height="260" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="350" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">Distribution 属性的传递</text>
+
+    <!-- Gather -->
+    <rect x="250" y="45" width="200" height="40" rx="6" fill="#ef4444"/><text x="350" y="70" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Gather (workers: 4)</text>
+    <text x="490" y="70" font-size="10" fill="#64748b">Output: DistributionHash</text>
+    <line x1="350" y1="85" x2="350" y2="105" stroke="#94a3b8" stroke-width="2"/>
+
+    <!-- Parallel Hash Join -->
+    <rect x="220" y="105" width="260" height="40" rx="6" fill="#10b981"/><text x="350" y="130" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Parallel Hash Join</text>
+    <text x="520" y="130" font-size="10" fill="#64748b">Output: WorkerRandom</text>
+    <line x1="250" y1="145" x2="200" y2="175" stroke="#94a3b8" stroke-width="2"/>
+    <line x1="450" y1="145" x2="500" y2="175" stroke="#94a3b8" stroke-width="2"/>
+
+    <!-- Parallel Seq Scan (outer) -->
+    <rect x="80" y="175" width="230" height="40" rx="6" fill="#2563eb"/><text x="195" y="200" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Parallel Seq Scan (outer)</text>
+    <text x="195" y="230" text-anchor="middle" font-size="10" fill="#64748b">Output: WorkerRandom(4, HashDist)</text>
+
+    <!-- Broadcast Workers (inner) -->
+    <rect x="390" y="175" width="250" height="40" rx="6" fill="#8b5cf6"/><text x="515" y="200" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Broadcast Workers (inner)</text>
+    <text x="515" y="230" text-anchor="middle" font-size="10" fill="#64748b">Output: WorkerReplicated(4)</text>
+</svg>
+<p class="diagram-caption">图 3：Worker Distribution 属性自底向上传递，Gather 负责"收拢"</p>
+</div>
+
+<p><code>CDistributionSpecWorkerRandom</code> 代表"数据随机分布在 N 个 Worker 之间"。它携带的信息包括：</p>
+
+<ul>
+    <li><strong>Worker 数量</strong>：来自 <code>max_parallel_workers_per_gather</code></li>
+    <li><strong>基础分布</strong>（base distribution）：在 Worker 之外，数据仍然按原始的 Hash 分布在各 Segment 上</li>
+</ul>
+
+<p>当计划树需要在并行子树和非并行父节点之间切换时，ORCA 会自动插入 <strong>Gather</strong> 节点来"收拢" Worker 的输出。类似地，如果内侧需要把数据广播给所有 Worker，会插入 <strong>Broadcast Workers</strong> Motion。</p>
+
+<h2 id="dxl">六、DXL 表示与翻译</h2>
+
+<p>ORCA 的中间表示层叫 DXL（Data eXchange Language），是一种 XML 格式。物理计划经过 <code>CTranslatorExprToDXL</code> 翻译成 DXL，例如：</p>
+
+<pre><code><span class="cm">&lt;!-- Parallel Seq Scan 的 DXL 表示 --&gt;</span>
+&lt;<span class="kw">dxl:ParallelTableScan</span> <span class="str">Workers</span>="<span class="num">4</span>"&gt;
+  &lt;<span class="kw">dxl:Properties</span>&gt;
+    &lt;<span class="kw">dxl:Cost</span> StartupCost="<span class="num">0</span>" TotalCost="<span class="num">431.5</span>" Rows="<span class="num">10000</span>" Width="<span class="num">36</span>"/&gt;
+  &lt;/<span class="kw">dxl:Properties</span>&gt;
+  &lt;<span class="kw">dxl:ProjList</span>&gt;...&lt;/<span class="kw">dxl:ProjList</span>&gt;
+  &lt;<span class="kw">dxl:Filter</span>/&gt;
+  &lt;<span class="kw">dxl:TableDescriptor</span> Mdid="<span class="num">0.16384.1.0</span>" TableName="<span class="str">big_table</span>"/&gt;
+&lt;/<span class="kw">dxl:ParallelTableScan</span>&gt;
+</code><span class="lang-label">XML (DXL)</span></pre>
+
+<p>每个并行算子都有对应的 DXL 节点类型（<code>CDXLPhysicalParallel*</code>），在 <code>CDXLOperator.h</code> 中注册了 Edxlopid 枚举。</p>
+
+<h3>6.1 DXL Token 注册</h3>
+
+<p>DXL 节点名到 XML tag 的映射在 <code>dxltokens.h</code> / <code>dxltokens.cpp</code> 中：</p>
+
+<pre><code><span class="cm">// dxltokens.h — 并行相关的 DXL Token</span>
+EdxltokenPhysicalParallelTableScan,
+EdxltokenPhysicalParallelIndexScan,
+EdxltokenPhysicalParallelIndexOnlyScan,
+EdxltokenPhysicalParallelDynamicTableScan,
+EdxltokenPhysicalParallelAppendTableScan,
+EdxltokenPhysicalParallelInnerHashJoin,
+EdxltokenPhysicalParallelLeftOuterHashJoin,
+<span class="cm">// ... 共计 12+ 个 Token</span>
+</code><span class="lang-label">C++</span></pre>
+
+<div class="info-box warning">
+    <p class="info-title">Enum 修改的"陷阱"</p>
+    <p>在 <code>dxltokens.h</code>、<code>COperator.h</code>、<code>CXform.h</code>、<code>CDXLOperator.h</code> 中插入新枚举值会<strong>导致后续所有枚举值移位</strong>。已编译的 .o 文件中的旧枚举值不会自动更新，导致运行时 switch/case 匹配错误、assertion 失败。<strong>修改这些文件后必须</strong> <code>make -C src/backend/gporca clean && make -C src/backend/gporca -j8</code>。</p>
+</div>
+
+<h2 id="executor">七、从 DXL 到 PostgreSQL 执行器</h2>
+
+<p>DXL 计划最终要翻译成 PostgreSQL 的 <code>PlannedStmt</code> 才能被执行器执行。这一步在 <code>CTranslatorDXLToPlStmt.cpp</code> 中完成。</p>
+
+<p>并行算子翻译时有几个关键设置：</p>
+
+<pre><code><span class="cm">// CTranslatorDXLToPlStmt.cpp — 并行扫描节点翻译</span>
+Plan *plan = (<span class="tp">Plan</span> *) seqscan;
+
+<span class="cm">// 标记为并行感知 & 并行安全</span>
+plan->parallel_aware = <span class="kw">true</span>;
+plan->parallel_safe  = <span class="kw">true</span>;
+
+<span class="cm">// 设置 Worker 数量</span>
+plan->parallel = (<span class="tp">int</span>) dxl_op->Workers();
+</code><span class="lang-label">C++</span></pre>
+
+<p>对于 Parallel Hash Join，还需要设置 Hash 表的共享模式：</p>
+
+<pre><code><span class="cm">// Hash 节点也要标记为并行</span>
+hash_plan->parallel_aware = <span class="kw">true</span>;
+hash_plan->parallel_safe  = <span class="kw">true</span>;
+</code><span class="lang-label">C++</span></pre>
+
+<p>对于 Parallel Bitmap Heap Scan，需要额外调用 <code>BitmapSubplanMarkShared()</code> 标记位图子计划为共享模式（使 TID bitmap 分配在 DSA 共享内存中）：</p>
+
+<pre><code><span class="cm">// Bitmap 子计划需要标记共享</span>
+BitmapSubplanMarkShared(bitmap_child_plan);
+<span class="cm">// 递归遍历 BitmapIndexScan / BitmapOr / BitmapAnd</span>
+<span class="cm">// 设置 isshared = true</span>
+</code><span class="lang-label">C++</span></pre>
+
+<h3>7.1 从 Plan 到执行</h3>
+
+<p>翻译完成后，PostgreSQL 的执行器看到 <code>parallel_aware = true</code> 的计划节点就知道要启动 Worker 了：</p>
+
+<div class="pipeline-step">
+    <div class="step-num">1</div>
+    <div class="step-content"><h5>ExecInitGather()</h5><p>初始化 Gather 节点，准备 Worker 上下文和共享内存</p></div>
+</div>
+<div class="pipeline-step">
+    <div class="step-num">2</div>
+    <div class="step-content"><h5>LaunchParallelWorkers()</h5><p>通过 <code>BackgroundWorker</code> 机制 fork 出 N 个 Worker 进程</p></div>
+</div>
+<div class="pipeline-step">
+    <div class="step-num">3</div>
+    <div class="step-content"><h5>Worker: ExecParallelSeqScan()</h5><p>每个 Worker 通过 Block Range 分配器领取页面块，并行扫描</p></div>
+</div>
+<div class="pipeline-step">
+    <div class="step-num">4</div>
+    <div class="step-content"><h5>TupleQueueReader</h5><p>Worker 的输出 Tuple 通过共享内存队列发送给 Leader</p></div>
+</div>
+<div class="pipeline-step">
+    <div class="step-num">5</div>
+    <div class="step-content"><h5>Gather → Motion</h5><p>Leader 汇聚所有 Worker 结果，再通过 Gather Motion 发送给 QD</p></div>
+</div>
+
+<h2 id="debug">八、调试技巧</h2>
+
+<p>最后分享一些在开发/调试并行计划时实用的技巧。</p>
+
+<h3>8.1 查看 ORCA 的 Xform 应用情况</h3>
+
+<pre><code><span class="cm">-- 打开 ORCA Trace 查看哪些 Xform 被应用</span>
+<span class="kw">SET</span> optimizer_trace_fallback <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> client_min_messages <span class="op">=</span> <span class="str">'log'</span>;
+<span class="kw">EXPLAIN SELECT</span> * <span class="kw">FROM</span> t1;
+</code><span class="lang-label">SQL</span></pre>
+
+<h3>8.2 强制/禁用特定并行算子</h3>
+
+<pre><code><span class="cm">-- 只禁用并行 Hash Join，保留其他并行能力</span>
+<span class="kw">SET</span> optimizer_enable_parallel_hashjoin <span class="op">=</span> <span class="kw">OFF</span>;
+
+<span class="cm">-- 禁用并行聚合</span>
+<span class="kw">SET</span> optimizer_enable_parallel_hashagg <span class="op">=</span> <span class="kw">OFF</span>;
+<span class="kw">SET</span> optimizer_enable_parallel_groupagg <span class="op">=</span> <span class="kw">OFF</span>;
+
+<span class="cm">-- 禁用分区表并行 Append</span>
+<span class="kw">SET</span> optimizer_enable_parallel_append <span class="op">=</span> <span class="kw">OFF</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<h3>8.3 查看 DXL 计划</h3>
+
+<pre><code><span class="cm">-- 导出 ORCA 优化后的 DXL 计划（开发者专用）</span>
+<span class="kw">SET</span> optimizer_print_optimization_stats <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">EXPLAIN SELECT COUNT</span>(*) <span class="kw">FROM</span> big_table;
+<span class="cm">-- 查看日志中的 DXL output</span>
+</code><span class="lang-label">SQL</span></pre>
+
+<h3>8.4 ORCA Minidump 测试</h3>
+
+<pre><code><span class="cm"># 运行 ORCA 内部单元测试（包括并行算子测试）</span>
+make -C src/backend/gporca test
+</code><span class="lang-label">bash</span></pre>
+
+<h3>8.5 关键源码导航</h3>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>你想看什么</th><th>在哪里</th></tr></thead>
+<tbody>
+<tr><td>并行 Xform 实现</td><td><code>src/backend/gporca/libgpopt/src/xforms/CXform*Parallel*.cpp</code></td></tr>
+<tr><td>并行物理算子</td><td><code>src/backend/gporca/libgpopt/src/operators/CPhysicalParallel*.cpp</code></td></tr>
+<tr><td>Cost Model</td><td><code>src/backend/gporca/libgpdbcost/src/CCostModelGPDB.cpp</code></td></tr>
+<tr><td>Expr→DXL 翻译</td><td><code>src/backend/gporca/libgpopt/src/translate/CTranslatorExprToDXL.cpp</code></td></tr>
+<tr><td>DXL→Plan 翻译</td><td><code>src/backend/gpopt/translate/CTranslatorDXLToPlStmt.cpp</code></td></tr>
+<tr><td>DXL 算子定义</td><td><code>src/backend/gporca/libnaucrates/src/operators/CDXLPhysicalParallel*.cpp</code></td></tr>
+<tr><td>GUC 开关</td><td><code>src/backend/utils/misc/guc_gp.c</code></td></tr>
+<tr><td>并行 SQL 测试</td><td><code>src/test/regress/sql/orca_parallel.sql</code></td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="summary">九、总结</h2>
+
+<p>经过七篇文章的旅程，从第一章的"什么是并行查询"到这一章的 ORCA 内部实现，我们完整地走了一遍 Lightning 并行查询的方方面面。</p>
+
+<p>做一个全系列的回顾：</p>
+
+<ol>
+    <li><strong>第一章</strong>：认识了 MPP + Worker 并行的"双层加速"架构</li>
+    <li><strong>第二章</strong>：掌握了 4 种并行扫描算子（Seq / Index / IndexOnly / Bitmap）</li>
+    <li><strong>第三章</strong>：学会了 5 种并行 Join 类型和 Motion 模式</li>
+    <li><strong>第四章</strong>：理解了两阶段聚合（Partial → Finalize）和并行 Stream/Hash Agg</li>
+    <li><strong>第五章</strong>：看到了分区表的三层并行叠加（Segments × Partitions × Workers）</li>
+    <li><strong>第六章</strong>：掌握了完整的调优参数和诊断方法</li>
+    <li><strong>第七章</strong>：深入了解了 ORCA 优化器如何生成并行计划</li>
+</ol>
+
+<p>并行查询是 Lightning 在 MPP 架构之上的一次重大演进。通过 ORCA 优化器的 Xform + Cost Model 机制，系统能够智能地判断"什么时候该并行、用几个 Worker、哪种并行策略最优"。作为用户，你只需要打开开关、合理配置参数，剩下的交给优化器。</p>
+
+<div class="info-box tip">
+    <p class="info-title">最后的最后</p>
+    <p>如果你对 ORCA 的实现感兴趣，欢迎阅读源码、提交 PR。并行查询还有很大的发展空间——Right Hash Join 并行化、更智能的 Worker 数自动选择、基于运行时统计的自适应并行等等，都是值得探索的方向。</p>
+</div>
+
+<nav class="series-nav">
+    <h3>HashData Lightning 并行查询系列</h3>
+    <ul class="series-list">
+        <li class="upcoming">第一章：初识并行查询 — 从单线程到多 Worker 的性能飞跃</li>
+        <li class="upcoming">第二章：并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</li>
+        <li class="upcoming">第三章：并行 Join — 大表关联的并行加速</li>
+        <li class="upcoming">第四章：并行聚合与 UNION ALL — 分析查询的并行优化</li>
+        <li class="upcoming">第五章：分区表的并行查询 — Dynamic Scan 与 Partition Pruning</li>
+        <li class="upcoming">第六章：并行查询调优实战指南</li>
+        <li class="current">&#10148; 第七章（进阶）：深入 ORCA — 并行计划的生成之路（本文）</li>
+    </ul>
+</nav>
+
+</article>
+</div>
+<footer><div class="container"><p>HashData Lightning &middot; Built on Apache Cloudberry (Incubating)</p></div></footer>
+</body>
+</html>

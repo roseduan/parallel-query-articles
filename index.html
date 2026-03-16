@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+            color: #1e293b;
+            background: #f8fafc;
+            line-height: 1.8;
+        }
+        .hero {
+            background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 60%, #3b82f6 100%);
+            color: white;
+            padding: 60px 24px;
+            text-align: center;
+        }
+        .hero h1 { font-size: 2rem; margin-bottom: 8px; }
+        .hero p { font-size: 1.1rem; opacity: 0.85; }
+        .container { max-width: 720px; margin: 0 auto; padding: 40px 24px; }
+        .chapter-list { list-style: none; }
+        .chapter-list li { margin-bottom: 12px; }
+        .chapter-list a {
+            display: block;
+            padding: 16px 20px;
+            background: #fff;
+            border-radius: 8px;
+            text-decoration: none;
+            color: #1e293b;
+            border: 1px solid #e2e8f0;
+            transition: box-shadow 0.2s, border-color 0.2s;
+        }
+        .chapter-list a:hover {
+            border-color: #2563eb;
+            box-shadow: 0 2px 8px rgba(37,99,235,0.15);
+        }
+        .chapter-num { color: #2563eb; font-weight: 600; }
+    </style>
+</head>
+<body>
+    <div class="hero">
+        <h1>HashData Lightning 并行查询系列</h1>
+        <p>深入理解并行查询的原理与实践</p>
+    </div>
+    <div class="container">
+        <ul class="chapter-list">
+            <li><a href="parallel-query-chapter1.html"><span class="chapter-num">第一章</span> 从单线程到多 Worker 的性能飞跃</a></li>
+            <li><a href="parallel-query-chapter2.html"><span class="chapter-num">第二章</span> 并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</a></li>
+            <li><a href="parallel-query-chapter3.html"><span class="chapter-num">第三章</span> 并行 Join — 大表关联的并行加速</a></li>
+            <li><a href="parallel-query-chapter4.html"><span class="chapter-num">第四章</span> 并行聚合与 UNION ALL</a></li>
+            <li><a href="parallel-query-chapter5.html"><span class="chapter-num">第五章</span> 分区表的并行查询</a></li>
+            <li><a href="parallel-query-chapter6.html"><span class="chapter-num">第六章</span> 并行查询调优实战指南</a></li>
+            <li><a href="parallel-query-chapter7.html"><span class="chapter-num">第七章</span> 深入 ORCA — 并行计划的生成之路</a></li>
+        </ul>
+    </div>
+</body>
+</html>

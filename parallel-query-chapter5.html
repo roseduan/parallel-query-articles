@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列（五）：分区表的并行查询</title>
+    <style>
+        :root{--primary:#2563eb;--primary-light:#dbeafe;--primary-dark:#1e40af;--accent:#f59e0b;--accent-light:#fef3c7;--bg:#fff;--bg-alt:#f8fafc;--text:#1e293b;--text-light:#64748b;--border:#e2e8f0;--code-bg:#1e293b;--code-text:#e2e8f0;--success:#10b981;--danger:#ef4444}*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);line-height:1.8;font-size:16px}
+        .hero{background:linear-gradient(135deg,#1e3a5f 0%,#2563eb 60%,#3b82f6 100%);color:#fff;padding:80px 0 60px;text-align:center;position:relative;overflow:hidden}.hero::before{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") repeat}.hero-content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:0 24px}.hero .series-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:4px 16px;font-size:14px;margin-bottom:20px}.hero h1{font-size:2.4em;font-weight:800;line-height:1.3;margin-bottom:16px}.hero .subtitle{font-size:1.15em;opacity:.9;max-width:600px;margin:0 auto}
+        .container{max-width:860px;margin:0 auto;padding:0 24px}article{padding:48px 0 80px}h2{font-size:1.65em;font-weight:700;margin:56px 0 20px;padding-bottom:12px;border-bottom:3px solid var(--primary);display:inline-block}h3{font-size:1.25em;font-weight:600;margin:36px 0 12px;color:var(--primary-dark)}p{margin:12px 0}ul,ol{margin:12px 0 12px 24px}li{margin:6px 0}a{color:var(--primary);text-decoration:none}
+        pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:14px;line-height:1.7;position:relative}pre .lang-label{position:absolute;top:8px;right:12px;font-size:11px;color:#94a3b8;text-transform:uppercase}code{font-family:"JetBrains Mono","Fira Code",Menlo,Consolas,monospace}p code,li code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em;color:#c2410c}
+        .kw{color:#c084fc;font-weight:600}.str{color:#86efac}.num{color:#fbbf24}.cm{color:#64748b;font-style:italic}.op{color:#94a3b8}
+        .info-box{border-radius:10px;padding:20px 24px;margin:20px 0;border-left:4px solid}.info-box.tip{background:#f0fdf4;border-color:var(--success)}.info-box.tip .info-title{color:#166534}.info-box.warning{background:var(--accent-light);border-color:var(--accent)}.info-box.warning .info-title{color:#92400e}.info-box.note{background:var(--primary-light);border-color:var(--primary)}.info-box.note .info-title{color:var(--primary-dark)}.info-title{font-weight:700;margin-bottom:6px;font-size:.95em}.info-box p{margin:4px 0;font-size:.95em}
+        .table-wrap{overflow-x:auto;margin:20px 0;border-radius:10px;border:1px solid var(--border)}table{width:100%;border-collapse:collapse;font-size:.92em}thead{background:var(--bg-alt)}th{text-align:left;padding:12px 16px;font-weight:600;border-bottom:2px solid var(--border)}td{padding:10px 16px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:none}td code{background:#f1f5f9;padding:1px 5px;border-radius:3px;font-size:.9em;color:#c2410c}
+        .diagram-wrap{margin:28px 0;text-align:center}.diagram-wrap svg{max-width:100%;height:auto}.diagram-caption{font-size:.88em;color:var(--text-light);margin-top:10px}
+        .chart-container{margin:28px 0;padding:24px;background:var(--bg-alt);border-radius:12px;border:1px solid var(--border)}.chart-title{font-weight:600;font-size:1.05em;margin-bottom:16px;text-align:center}.bar-chart{width:100%}.bar-row{display:flex;align-items:center;margin:10px 0}.bar-label{width:180px;flex-shrink:0;font-size:.9em;text-align:right;padding-right:12px;font-weight:500}.bar-track{flex:1;height:32px;background:#e2e8f0;border-radius:6px;overflow:hidden}.bar-fill{height:100%;border-radius:6px;display:flex;align-items:center;padding:0 10px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}.bar-fill.serial{background:linear-gradient(90deg,#94a3b8,#64748b)}.bar-fill.parallel{background:linear-gradient(90deg,#3b82f6,#2563eb)}.bar-fill.parallel-4{background:linear-gradient(90deg,#10b981,#059669)}
+        .toc{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px 28px;margin:32px 0}.toc h3{margin:0 0 12px;font-size:1.1em}.toc ol{margin:0;padding-left:20px}.toc li{margin:6px 0;font-size:.95em}.toc a{color:var(--text)}
+        .series-nav{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px;margin-top:48px}.series-nav h3{margin:0 0 12px}.series-list{list-style:none;margin:0;padding:0}.series-list li{padding:8px 12px;margin:4px 0;border-radius:6px;font-size:.95em}.series-list li.current{background:var(--primary-light);font-weight:600;color:var(--primary-dark)}.series-list li.upcoming{color:var(--text-light)}
+        footer{text-align:center;padding:40px 0;color:var(--text-light);font-size:.88em;border-top:1px solid var(--border)}
+        @media(max-width:640px){.hero h1{font-size:1.6em}.bar-label{width:120px;font-size:.82em}pre{font-size:12.5px;padding:14px 16px}}
+    </style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="hero-content">
+        <span class="series-tag">HashData Lightning 并行查询系列 &middot; 第五章</span>
+        <h1>分区表的并行查询：Dynamic Scan 与 Partition Pruning</h1>
+        <p class="subtitle">MPP + 分区 + 并行 —— 三层并行度叠加，分区表查询的终极加速。</p>
+    </div>
+</header>
+
+<div class="container">
+<article>
+
+<nav class="toc">
+    <h3>本文目录</h3>
+    <ol>
+        <li><a href="#three-layer">三层并行度叠加</a></li>
+        <li><a href="#parallel-append">Parallel Append — Workers 扫描不同分区</a></li>
+        <li><a href="#pruning">Partition Pruning — 静态裁剪</a></li>
+        <li><a href="#agg">聚合 + 分区并行</a></li>
+        <li><a href="#join">分区表 Join</a></li>
+        <li><a href="#list">List 分区</a></li>
+        <li><a href="#default">Default 分区与 NULL</a></li>
+        <li><a href="#order">ORDER BY + LIMIT</a></li>
+        <li><a href="#summary">小结</a></li>
+    </ol>
+</nav>
+
+<h2 id="three-layer">一、三层并行度叠加</h2>
+
+<p>分区表在 Lightning 中可以享受<strong>三层并行加速</strong>：</p>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 220" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+  <rect width="700" height="220" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="350" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">三层并行：Segments × Partitions × Workers</text>
+  <!-- Layer 1 -->
+  <rect x="30" y="50" width="200" height="40" rx="6" fill="#2563eb"/><text x="130" y="75" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Layer 1: MPP Segments</text>
+  <text x="260" y="75" font-size="11" fill="#64748b">数据分布到 N 个 Segment 节点</text>
+  <!-- Layer 2 -->
+  <rect x="30" y="105" width="200" height="40" rx="6" fill="#8b5cf6"/><text x="130" y="130" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Layer 2: Partitions</text>
+  <text x="260" y="130" font-size="11" fill="#64748b">每个 Segment 上有 M 个分区</text>
+  <!-- Layer 3 -->
+  <rect x="30" y="160" width="200" height="40" rx="6" fill="#10b981"/><text x="130" y="185" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Layer 3: Workers</text>
+  <text x="260" y="185" font-size="11" fill="#64748b">每个 Segment 启动 K 个 Worker 并行扫描分区</text>
+  <!-- Formula -->
+  <rect x="450" y="95" width="220" height="50" rx="8" fill="#fff" stroke="#e2e8f0" stroke-width="2"/>
+  <text x="560" y="118" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">总并行度 = N × K</text>
+  <text x="560" y="136" text-anchor="middle" font-size="10" fill="#64748b">（分区裁剪减少扫描量）</text>
+</svg>
+<p class="diagram-caption">图 1：MPP 节点间并行 + 分区裁剪 + 节点内多 Worker 并行，三者叠加</p>
+</div>
+
+<h2 id="parallel-append">二、Parallel Append — Workers 扫描不同分区</h2>
+
+<pre><code><span class="cm">-- 8 个 Range 分区，799 行数据</span>
+<span class="kw">CREATE TABLE</span> pdss_part (a <span class="kw">int</span>, b <span class="kw">int</span>, c <span class="kw">text</span>) <span class="kw">PARTITION BY RANGE</span> (a);
+<span class="kw">CREATE TABLE</span> pdss_part_1 <span class="kw">PARTITION OF</span> pdss_part <span class="kw">FOR VALUES FROM</span> (<span class="num">1</span>) <span class="kw">TO</span> (<span class="num">100</span>);
+<span class="cm">-- ... pdss_part_2 到 pdss_part_8 类似</span>
+<span class="kw">ALTER TABLE</span> pdss_part_1 <span class="kw">SET</span> (parallel_workers = <span class="num">2</span>);
+<span class="cm">-- ... 所有分区都设置</span>
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> b > <span class="num">100</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                        QUERY PLAN
+----------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Append
+                     -> Parallel Seq Scan on pdss_part_2
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_3
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_4
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_5
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_6
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_7
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_8
+                           Filter: (b > 100)
+                     -> Parallel Seq Scan on pdss_part_1
+                           Filter: (b > 100)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p><code>Parallel Append</code> 节点下挂了所有 8 个分区的 <code>Parallel Seq Scan</code>。多个 Worker 从 Append 队列中动态领取分区——谁扫完当前分区就领下一个，类似工作窃取模式。</p>
+
+<h2 id="pruning">三、Partition Pruning — 静态裁剪</h2>
+
+<h3>3.1 单分区裁剪</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> a >= <span class="num">1</span> <span class="kw">AND</span> a < <span class="num">100</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Seq Scan on pdss_part_1 pdss_part
+                     Filter: ((a >= 1) AND (a < 100))
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>条件 <code>a >= 1 AND a < 100</code> 精确命中分区 1，优化器<strong>只扫描一个分区</strong>，其余 7 个完全跳过。</p>
+
+<h3>3.2 多分区裁剪 (IN)</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> * <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> a <span class="kw">IN</span> (<span class="num">50</span>, <span class="num">150</span>, <span class="num">350</span>);
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                         QUERY PLAN
+-------------------------------------------------------------
+ Gather Motion 4:1  (slice1; segments: 4)
+   -> Parallel Append
+         -> Parallel Seq Scan on pdss_part_2
+               Filter: (a = ANY ('{50,150,350}'::integer[]))
+         -> Parallel Seq Scan on pdss_part_4
+               Filter: (a = ANY ('{50,150,350}'::integer[]))
+         -> Parallel Seq Scan on pdss_part_1
+               Filter: (a = ANY ('{50,150,350}'::integer[]))
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>IN 列表中的三个值分别落在分区 1、2、4 中，优化器裁剪到只扫描 3 个分区。</p>
+
+<h3>3.3 空结果裁剪</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> a > <span class="num">900</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>             QUERY PLAN
+-------------------------------------
+ Aggregate
+   -> Result
+         One-Time Filter: false
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>条件 <code>a > 900</code> 不匹配任何分区（最大到 800），优化器直接返回空结果，<strong>连一个分区都不扫</strong>。</p>
+
+<h2 id="agg">四、聚合 + 分区并行</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> min(a), max(a), avg(b)::<span class="kw">int</span> <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> a <span class="kw">BETWEEN</span> <span class="num">100</span> <span class="kw">AND</span> <span class="num">399</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                              QUERY PLAN
+----------------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Append
+                     -> Parallel Seq Scan on pdss_part_2
+                           Filter: ((a >= 100) AND (a <= 399))
+                     -> Parallel Seq Scan on pdss_part_3
+                           Filter: ((a >= 100) AND (a <= 399))
+                     -> Parallel Seq Scan on pdss_part_4
+                           Filter: ((a >= 100) AND (a <= 399))
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<pre><code> min | max | avg
+-----+-----+-----
+ 100 | 399 | 499
+</code><span class="lang-label">RESULT</span></pre>
+
+<p>分区裁剪（只扫 3 个分区）+ 并行扫描 + 两阶段聚合，三者完美配合。</p>
+
+<h2 id="join">五、分区表 Join</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_part t1 <span class="kw">JOIN</span> pdss_part t2 <span class="kw">ON</span> t1.a = t2.a
+<span class="kw">WHERE</span> t1.b > <span class="num">100</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                                QUERY PLAN
+---------------------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Hash Join
+                     Hash Cond: (t2.a = t1.a)
+                     -> Parallel Append
+                           -> Parallel Seq Scan on pdss_part_2 t2_2
+                           -> Parallel Seq Scan on pdss_part_3 t2_3
+                           ... (all 8 partitions)
+                     -> Parallel Hash
+                           -> Parallel Append
+                                 -> Parallel Seq Scan on pdss_part_2 t1_2
+                                       Filter: (b > 100)
+                                 ... (all 8 partitions)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>分区表的 Self-Join：两侧都用 <code>Parallel Append</code> 并行扫描所有分区，然后通过 <code>Parallel Hash Join</code> 做连接。</p>
+
+<h2 id="list">六、List 分区</h2>
+
+<pre><code><span class="kw">CREATE TABLE</span> pdss_list (region <span class="kw">text</span>, val <span class="kw">int</span>, info <span class="kw">text</span>)
+<span class="kw">PARTITION BY LIST</span> (region);
+<span class="cm">-- east, west, north, south 四个分区</span>
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_list <span class="kw">WHERE</span> region = <span class="str">'east'</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                           QUERY PLAN
+-----------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 2:1  (slice1; segments: 2)
+         -> Partial Aggregate
+               -> Parallel Seq Scan on pdss_list_east pdss_list
+                     Filter: (region = 'east'::text)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>精确匹配 <code>region = 'east'</code>，只扫描 <code>pdss_list_east</code> 一个分区。</p>
+
+<h3>List 分区 + GROUP BY</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> region, sum(val) <span class="kw">FROM</span> pdss_list <span class="kw">GROUP BY</span> region <span class="kw">ORDER BY</span> region;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                                  QUERY PLAN
+------------------------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   Merge Key: pdss_list.region
+   -> Sort
+         Sort Key: pdss_list.region
+         -> Finalize HashAggregate
+               Group Key: pdss_list.region
+               -> Redistribute Motion 6:6
+                     -> Partial HashAggregate
+                           Group Key: pdss_list.region
+                           -> Parallel Append
+                                 -> Parallel Seq Scan on pdss_list_east
+                                 -> Parallel Seq Scan on pdss_list_north
+                                 -> Parallel Seq Scan on pdss_list_south
+                                 -> Parallel Seq Scan on pdss_list_west
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<pre><code> region |  sum
+--------+-------
+ east   | 20200
+ north  | 20000
+ south  | 20100
+ west   | 19900
+</code><span class="lang-label">RESULT</span></pre>
+
+<p>四个 List 分区全部并行扫描 + Partial HashAggregate + Redistribute + Finalize。完整的并行聚合链路。</p>
+
+<h2 id="default">七、Default 分区与 NULL</h2>
+
+<pre><code><span class="kw">CREATE TABLE</span> pdss_def (a <span class="kw">int</span>, b <span class="kw">int</span>) <span class="kw">PARTITION BY RANGE</span> (a);
+<span class="kw">CREATE TABLE</span> pdss_def_p1 <span class="kw">PARTITION OF</span> pdss_def <span class="kw">FOR VALUES FROM</span> (<span class="num">1</span>) <span class="kw">TO</span> (<span class="num">100</span>);
+<span class="kw">CREATE TABLE</span> pdss_def_p2 <span class="kw">PARTITION OF</span> pdss_def <span class="kw">FOR VALUES FROM</span> (<span class="num">100</span>) <span class="kw">TO</span> (<span class="num">200</span>);
+<span class="kw">CREATE TABLE</span> pdss_def_default <span class="kw">PARTITION OF</span> pdss_def <span class="kw">DEFAULT</span>;
+
+<span class="cm">-- a >= 200 的数据落入 DEFAULT 分区</span>
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> count(*) <span class="kw">FROM</span> pdss_def <span class="kw">WHERE</span> a >= <span class="num">200</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                            QUERY PLAN
+------------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Parallel Seq Scan on pdss_def_default pdss_def
+                     Filter: (a >= 200)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>优化器知道 <code>a >= 200</code> 不可能在 p1 (1-100) 或 p2 (100-200) 中，直接裁剪到只扫描 DEFAULT 分区。</p>
+
+<div class="info-box note">
+    <div class="info-title">NULL 值路由到 DEFAULT 分区</div>
+    <p><code>INSERT INTO pdss_def VALUES (NULL, 999)</code> —— NULL 不匹配任何 Range 条件，会被路由到 DEFAULT 分区。查询 <code>WHERE a IS NULL</code> 时，优化器也会自动裁剪到只扫描 DEFAULT。</p>
+</div>
+
+<h2 id="order">八、ORDER BY + LIMIT</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> a <span class="kw">FROM</span> pdss_part <span class="kw">WHERE</span> a >= <span class="num">500</span> <span class="kw">ORDER BY</span> a <span class="kw">LIMIT</span> <span class="num">5</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                                 QUERY PLAN
+----------------------------------------------------------------------------
+ Limit
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         Merge Key: pdss_part.a
+         -> Limit
+               -> Sort
+                     Sort Key: pdss_part.a
+                     -> Parallel Append
+                           -> Parallel Seq Scan on pdss_part_6
+                                 Filter: (a >= 500)
+                           -> Parallel Seq Scan on pdss_part_7
+                                 Filter: (a >= 500)
+                           -> Parallel Seq Scan on pdss_part_8
+                                 Filter: (a >= 500)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<pre><code>  a
+-----
+ 500
+ 501
+ 502
+ 503
+ 504
+</code><span class="lang-label">RESULT</span></pre>
+
+<p>裁剪到 3 个分区 + 并行扫描 + 每个 Segment 内排序取 Top 5 + Gather Merge 全局取 Top 5。</p>
+
+<h2 id="summary">九、小结</h2>
+
+<ol>
+    <li><strong>三层并行</strong>：MPP Segments × Worker 并行 × 分区裁剪，三者叠加。</li>
+    <li><strong>Parallel Append</strong> 让多个 Worker 动态领取分区扫描任务。</li>
+    <li><strong>Partition Pruning</strong> 在计划阶段就剪掉不需要的分区，减少扫描量。</li>
+    <li>Range 分区和 List 分区都支持，DEFAULT 分区也能正确处理。</li>
+    <li>分区并行可以与 Join、聚合、ORDER BY + LIMIT 无缝组合。</li>
+</ol>
+
+<p>下一章是<strong>调优实战指南</strong>——教你如何通过调参让并行查询发挥最大效果。</p>
+
+<nav class="series-nav">
+    <h3>HashData Lightning 并行查询系列</h3>
+    <ul class="series-list">
+        <li class="upcoming">第一章：初识并行查询 — 从单线程到多 Worker 的性能飞跃</li>
+        <li class="upcoming">第二章：并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</li>
+        <li class="upcoming">第三章：并行 Join — 大表关联的并行加速</li>
+        <li class="upcoming">第四章：并行聚合与 UNION ALL — 分析查询的并行优化</li>
+        <li class="current">&#10148; 第五章：分区表的并行查询 — Dynamic Scan 与 Partition Pruning（本文）</li>
+        <li class="upcoming">第六章：并行查询调优实战指南</li>
+        <li class="upcoming">第七章（进阶）：深入 ORCA — 并行计划的生成之路</li>
+    </ul>
+</nav>
+
+</article>
+</div>
+<footer><div class="container"><p>HashData Lightning &middot; Built on Apache Cloudberry (Incubating)</p></div></footer>
+</body>
+</html>

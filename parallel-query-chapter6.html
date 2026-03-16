@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列（六）：并行查询调优实战指南</title>
+    <style>
+        :root{--primary:#2563eb;--primary-light:#dbeafe;--primary-dark:#1e40af;--accent:#f59e0b;--accent-light:#fef3c7;--bg:#fff;--bg-alt:#f8fafc;--text:#1e293b;--text-light:#64748b;--border:#e2e8f0;--code-bg:#1e293b;--code-text:#e2e8f0;--success:#10b981;--danger:#ef4444}*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);line-height:1.8;font-size:16px}
+        .hero{background:linear-gradient(135deg,#1e3a5f 0%,#2563eb 60%,#3b82f6 100%);color:#fff;padding:80px 0 60px;text-align:center;position:relative;overflow:hidden}.hero::before{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") repeat}.hero-content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:0 24px}.hero .series-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:4px 16px;font-size:14px;margin-bottom:20px}.hero h1{font-size:2.4em;font-weight:800;line-height:1.3;margin-bottom:16px}.hero .subtitle{font-size:1.15em;opacity:.9;max-width:600px;margin:0 auto}
+        .container{max-width:860px;margin:0 auto;padding:0 24px}article{padding:48px 0 80px}h2{font-size:1.65em;font-weight:700;margin:56px 0 20px;padding-bottom:12px;border-bottom:3px solid var(--primary);display:inline-block}h3{font-size:1.25em;font-weight:600;margin:36px 0 12px;color:var(--primary-dark)}p{margin:12px 0}ul,ol{margin:12px 0 12px 24px}li{margin:6px 0}a{color:var(--primary);text-decoration:none}
+        pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:14px;line-height:1.7;position:relative}pre .lang-label{position:absolute;top:8px;right:12px;font-size:11px;color:#94a3b8;text-transform:uppercase}code{font-family:"JetBrains Mono","Fira Code",Menlo,Consolas,monospace}p code,li code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em;color:#c2410c}
+        .kw{color:#c084fc;font-weight:600}.str{color:#86efac}.num{color:#fbbf24}.cm{color:#64748b;font-style:italic}.op{color:#94a3b8}
+        .info-box{border-radius:10px;padding:20px 24px;margin:20px 0;border-left:4px solid}.info-box.tip{background:#f0fdf4;border-color:var(--success)}.info-box.tip .info-title{color:#166534}.info-box.warning{background:var(--accent-light);border-color:var(--accent)}.info-box.warning .info-title{color:#92400e}.info-box.note{background:var(--primary-light);border-color:var(--primary)}.info-box.note .info-title{color:var(--primary-dark)}.info-title{font-weight:700;margin-bottom:6px;font-size:.95em}.info-box p{margin:4px 0;font-size:.95em}
+        .table-wrap{overflow-x:auto;margin:20px 0;border-radius:10px;border:1px solid var(--border)}table{width:100%;border-collapse:collapse;font-size:.92em}thead{background:var(--bg-alt)}th{text-align:left;padding:12px 16px;font-weight:600;border-bottom:2px solid var(--border)}td{padding:10px 16px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:none}td code{background:#f1f5f9;padding:1px 5px;border-radius:3px;font-size:.9em;color:#c2410c}
+        .diagram-wrap{margin:28px 0;text-align:center}.diagram-wrap svg{max-width:100%;height:auto}.diagram-caption{font-size:.88em;color:var(--text-light);margin-top:10px}
+        .chart-container{margin:28px 0;padding:24px;background:var(--bg-alt);border-radius:12px;border:1px solid var(--border)}.chart-title{font-weight:600;font-size:1.05em;margin-bottom:16px;text-align:center}.bar-chart{width:100%}.bar-row{display:flex;align-items:center;margin:10px 0}.bar-label{width:180px;flex-shrink:0;font-size:.9em;text-align:right;padding-right:12px;font-weight:500}.bar-track{flex:1;height:32px;background:#e2e8f0;border-radius:6px;overflow:hidden}.bar-fill{height:100%;border-radius:6px;display:flex;align-items:center;padding:0 10px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}.bar-fill.serial{background:linear-gradient(90deg,#94a3b8,#64748b)}.bar-fill.parallel{background:linear-gradient(90deg,#3b82f6,#2563eb)}.bar-fill.parallel-4{background:linear-gradient(90deg,#10b981,#059669)}
+        .toc{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px 28px;margin:32px 0}.toc h3{margin:0 0 12px;font-size:1.1em}.toc ol{margin:0;padding-left:20px}.toc li{margin:6px 0;font-size:.95em}.toc a{color:var(--text)}
+        .series-nav{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px;margin-top:48px}.series-nav h3{margin:0 0 12px}.series-list{list-style:none;margin:0;padding:0}.series-list li{padding:8px 12px;margin:4px 0;border-radius:6px;font-size:.95em}.series-list li.current{background:var(--primary-light);font-weight:600;color:var(--primary-dark)}.series-list li.upcoming{color:var(--text-light)}
+        .card-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:20px 0}.card{border-radius:10px;border:1px solid var(--border);padding:20px;background:var(--bg)}.card h4{font-size:1em;margin-bottom:8px;color:var(--primary-dark)}.card p{font-size:.9em;margin:4px 0}
+        .checklist{list-style:none;margin:12px 0;padding:0}.checklist li{padding:8px 12px;margin:4px 0;background:var(--bg-alt);border-radius:6px;font-size:.93em;border-left:3px solid var(--border)}.checklist li.pass{border-color:var(--success);background:#f0fdf4}.checklist li.fail{border-color:var(--danger);background:#fef2f2}.checklist li.warn{border-color:var(--accent);background:var(--accent-light)}
+        .formula-box{background:#f8fafc;border:2px solid var(--primary-light);border-radius:10px;padding:20px 24px;margin:20px 0;text-align:center;font-family:"JetBrains Mono","Fira Code",monospace;font-size:15px;line-height:2}
+        footer{text-align:center;padding:40px 0;color:var(--text-light);font-size:.88em;border-top:1px solid var(--border)}
+        @media(max-width:640px){.hero h1{font-size:1.6em}.bar-label{width:120px;font-size:.82em}pre{font-size:12.5px;padding:14px 16px}.card-grid{grid-template-columns:1fr}}
+    </style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="hero-content">
+        <span class="series-tag">HashData Lightning 并行查询系列 &middot; 第六章</span>
+        <h1>并行查询调优实战指南</h1>
+        <p class="subtitle">从开关到调参，从诊断到优化 —— 让并行查询发挥最大效果的完整手册。</p>
+    </div>
+</header>
+
+<div class="container">
+<article>
+
+<nav class="toc">
+    <h3>本文目录</h3>
+    <ol>
+        <li><a href="#enable">第一步：打开并行开关</a></li>
+        <li><a href="#workers">Worker 数量调优</a></li>
+        <li><a href="#cost">Cost 参数调优</a></li>
+        <li><a href="#guc-table">GUC 完整参考表</a></li>
+        <li><a href="#diagnose">诊断：为什么没走并行？</a></li>
+        <li><a href="#case1">实战案例一：大表全表扫描</a></li>
+        <li><a href="#case2">实战案例二：Join 查询加速</a></li>
+        <li><a href="#case3">实战案例三：分区表聚合</a></li>
+        <li><a href="#memory">内存与资源考量</a></li>
+        <li><a href="#best">最佳实践总结</a></li>
+    </ol>
+</nav>
+
+<h2 id="enable">一、第一步：打开并行开关</h2>
+
+<p>说实话，调优并行查询的第一步，不是什么高深的参数调整，而是——<strong>确认你把开关打开了</strong>。</p>
+
+<p>Lightning 里并行查询默认是关闭的（没错，<code>enable_parallel = off</code>）。这是因为 MPP 架构本身已经有了 Segment 间的并行，再加上节点内的 Worker 并行需要额外的资源开销，所以默认是保守策略。</p>
+
+<pre><code><span class="cm">-- 一键启用并行查询</span>
+<span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> max_parallel_workers_per_gather <span class="op">=</span> <span class="num">2</span>;  <span class="cm">-- 每个 Segment 启动 2 个 Worker</span>
+</code><span class="lang-label">SQL</span></pre>
+
+<p>这两行是最小必要配置。设好之后，跑个 <code>EXPLAIN</code> 验证一下：</p>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT COUNT</span>(*) <span class="kw">FROM</span> big_table;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>如果 EXPLAIN 输出里出现了 <code>Gather</code> 和 <code>Parallel Seq Scan</code>，恭喜，并行已经生效了。如果没有——别急，后面的"诊断"章节会帮你排查。</p>
+
+<div class="info-box tip">
+    <p class="info-title">ORCA 优化器的并行开关</p>
+    <p>如果你用的是 ORCA 优化器（<code>optimizer = on</code>），并行开关就是 <code>enable_parallel</code>。ORCA 的并行实现和 PostgreSQL 的 Planner 走的是不同路径，但用户侧的 GUC 是统一的。</p>
+</div>
+
+<h2 id="workers">二、Worker 数量调优</h2>
+
+<p>Worker 数量是并行查询最核心的调优旋钮。设少了达不到效果，设多了反而浪费资源甚至引起争抢。</p>
+
+<h3>2.1 关键参数</h3>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>参数</th><th>含义</th><th>默认值</th><th>建议范围</th></tr></thead>
+<tbody>
+<tr><td><code>max_parallel_workers_per_gather</code></td><td>单个 Gather 节点最大 Worker 数</td><td>2</td><td>2 ~ 8</td></tr>
+<tr><td><code>max_parallel_workers</code></td><td>整个实例可同时运行的 Worker 总数</td><td>8</td><td>CPU 核数的 50%~75%</td></tr>
+<tr><td><code>max_worker_processes</code></td><td>后台进程最大数量（包含 Worker）</td><td>8</td><td>≥ max_parallel_workers</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 280" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="700" height="280" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="350" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">Worker 数量的层级关系</text>
+
+    <!-- max_worker_processes -->
+    <rect x="40" y="50" width="620" height="210" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6,3"/>
+    <text x="60" y="72" font-size="12" font-weight="600" fill="#64748b">max_worker_processes = 8（进程池上限）</text>
+
+    <!-- max_parallel_workers -->
+    <rect x="60" y="85" width="580" height="160" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+    <text x="80" y="107" font-size="12" font-weight="600" fill="#1e40af">max_parallel_workers = 8（并行 Worker 上限）</text>
+
+    <!-- Gather 1 -->
+    <rect x="80" y="120" width="250" height="110" rx="6" fill="#fff" stroke="#3b82f6"/>
+    <text x="205" y="140" text-anchor="middle" font-size="11" font-weight="600" fill="#2563eb">Query A — Gather</text>
+    <text x="205" y="156" text-anchor="middle" font-size="10" fill="#64748b">max_parallel_workers_per_gather = 2</text>
+    <rect x="100" y="168" width="70" height="46" rx="4" fill="#3b82f6"/><text x="135" y="195" text-anchor="middle" font-size="11" fill="#fff" font-weight="600">Worker 1</text>
+    <rect x="180" y="168" width="70" height="46" rx="4" fill="#3b82f6"/><text x="215" y="195" text-anchor="middle" font-size="11" fill="#fff" font-weight="600">Worker 2</text>
+
+    <!-- Gather 2 -->
+    <rect x="370" y="120" width="250" height="110" rx="6" fill="#fff" stroke="#10b981"/>
+    <text x="495" y="140" text-anchor="middle" font-size="11" font-weight="600" fill="#059669">Query B — Gather</text>
+    <text x="495" y="156" text-anchor="middle" font-size="10" fill="#64748b">max_parallel_workers_per_gather = 4</text>
+    <rect x="380" y="168" width="50" height="46" rx="4" fill="#10b981"/><text x="405" y="195" text-anchor="middle" font-size="10" fill="#fff" font-weight="600">W1</text>
+    <rect x="440" y="168" width="50" height="46" rx="4" fill="#10b981"/><text x="465" y="195" text-anchor="middle" font-size="10" fill="#fff" font-weight="600">W2</text>
+    <rect x="500" y="168" width="50" height="46" rx="4" fill="#10b981"/><text x="525" y="195" text-anchor="middle" font-size="10" fill="#fff" font-weight="600">W3</text>
+    <rect x="560" y="168" width="50" height="46" rx="4" fill="#10b981"/><text x="585" y="195" text-anchor="middle" font-size="10" fill="#fff" font-weight="600">W4</text>
+</svg>
+<p class="diagram-caption">图 1：Worker 数量的三级限制 — per_gather ≤ parallel_workers ≤ worker_processes</p>
+</div>
+
+<h3>2.2 Worker 数越多越好吗？</h3>
+
+<p>先说结论：<strong>不是</strong>。</p>
+
+<p>ORCA 的 Cost Model 里有一个"并行效率衰减"公式，随着 Worker 数增加，效率会逐渐降低：</p>
+
+<div class="formula-box">
+    efficiency = 1 / (1 + 0.1 &times; log<sub>2</sub>(workers))
+</div>
+
+<div class="chart-container">
+    <div class="chart-title">并行效率随 Worker 数的变化</div>
+    <div class="bar-chart">
+        <div class="bar-row">
+            <span class="bar-label">1 Worker</span>
+            <div class="bar-track"><div class="bar-fill parallel" style="width:100%">100%</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">2 Workers</span>
+            <div class="bar-track"><div class="bar-fill parallel" style="width:91%">91%</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">4 Workers</span>
+            <div class="bar-track"><div class="bar-fill parallel" style="width:83%">83%</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">8 Workers</span>
+            <div class="bar-track"><div class="bar-fill parallel-4" style="width:77%">77%</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">16 Workers</span>
+            <div class="bar-track"><div class="bar-fill parallel-4" style="width:71%">71%</div></div>
+        </div>
+    </div>
+</div>
+
+<p>也就是说，从 1 到 2 个 Worker，你获得了接近 2 倍的加速；但从 8 到 16 个 Worker，实际加速只从 6.2 倍提升到 11.4 倍（理论最大应该是 16 倍）。这还没算上 Worker 启动开销和共享内存争抢。</p>
+
+<div class="info-box warning">
+    <p class="info-title">MPP 下的 Worker 数叠加效应</p>
+    <p>记住，Lightning 是 MPP 架构。如果你有 6 个 Segment，每个 Segment 启动 4 个 Worker，那就是 6 &times; 4 = 24 个并行执行单元。设太大容易把机器资源吃满，尤其是在多查询并发场景下。</p>
+    <p><strong>经验法则</strong>：单节点 CPU 核数 / Segment 数 / 2 ≈ 合理的 max_parallel_workers_per_gather 值。</p>
+</div>
+
+<h3>2.3 parallel_leader_participation</h3>
+
+<p>这个参数控制 Leader 进程是否也参与并行扫描。在 Lightning 中默认为 <code>off</code>。</p>
+
+<pre><code><span class="cm">-- Leader 也参与扫描（可以多一个"免费"的执行单元）</span>
+<span class="kw">SET</span> parallel_leader_participation <span class="op">=</span> <span class="kw">ON</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>好处是相当于多了一个 Worker（不需要额外启动进程）；坏处是 Leader 既要扫描又要做 Gather 汇聚，可能成为瓶颈。对于 I/O 密集型的大表扫描通常可以打开，对于 CPU 密集型的复杂计算建议保持关闭。</p>
+
+<h2 id="cost">三、Cost 参数调优</h2>
+
+<p>优化器决定"要不要走并行"的核心依据就是 Cost。这几个参数直接影响并行计划的 Cost 估算：</p>
+
+<h3>3.1 parallel_setup_cost</h3>
+
+<pre><code><span class="cm">-- 启动 Worker 的一次性成本（默认 1000）</span>
+<span class="kw">SET</span> parallel_setup_cost <span class="op">=</span> <span class="num">1000</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>这个值代表启动并行 Worker 进程的开销。对于短查询（几毫秒），1000 的启动成本可能比扫描本身还高，优化器自然不会选择并行。</p>
+
+<div class="card-grid">
+    <div class="card">
+        <h4>调小（如 500）</h4>
+        <p>更积极地使用并行，适合大多数查询都是大数据量扫描的 OLAP 场景。</p>
+    </div>
+    <div class="card">
+        <h4>调大（如 2000）</h4>
+        <p>更保守，只有数据量很大的查询才走并行。适合混合负载（OLTP + OLAP）场景。</p>
+    </div>
+</div>
+
+<h3>3.2 parallel_tuple_cost</h3>
+
+<pre><code><span class="cm">-- 每行数据从 Worker 传给 Leader 的成本（默认 0.05）</span>
+<span class="kw">SET</span> parallel_tuple_cost <span class="op">=</span> <span class="num">0.05</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>每个 Worker 产出的每一行都需要通过共享内存队列传给 Leader。如果查询结果集很大（比如不带 WHERE 的全表扫描），这个成本会显著累积。</p>
+
+<div class="info-box tip">
+    <p class="info-title">什么时候调它？</p>
+    <p>如果你发现一个查询"明明数据量很大但没走并行"，很可能是因为结果集太大导致 tuple_cost 把并行方案的总 Cost 推高了。试着调小到 0.01 看效果。</p>
+</div>
+
+<h3>3.3 min_parallel_table_scan_size</h3>
+
+<pre><code><span class="cm">-- 表至少要这么大才考虑并行（默认 8MB）</span>
+<span class="kw">SET</span> min_parallel_table_scan_size <span class="op">=</span> <span class="str">'8MB'</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>这是一个"门槛"参数。表的数据量低于这个阈值，优化器直接不考虑并行扫描。对于几千行的小表，并行启动开销可能比直接扫描还大，这个默认值是合理的。</p>
+
+<h3>3.4 min_parallel_index_scan_size</h3>
+
+<pre><code><span class="cm">-- 索引至少要这么大才考虑并行（默认 512KB）</span>
+<span class="kw">SET</span> min_parallel_index_scan_size <span class="op">=</span> <span class="str">'512kB'</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<p>索引扫描的并行门槛，比表扫描低很多（因为索引本身就小）。如果你的索引经常不走并行，可以适当调小。</p>
+
+<h3>3.5 Cost 调优决策流</h3>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 400" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="700" height="400" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="350" y="28" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">优化器的并行决策流程</text>
+
+    <!-- Step 1 -->
+    <rect x="230" y="45" width="240" height="40" rx="20" fill="#2563eb"/><text x="350" y="70" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">enable_parallel = ON ?</text>
+    <line x1="350" y1="85" x2="350" y2="105" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="365" y="99" font-size="10" fill="#10b981">Yes</text>
+    <text x="490" y="70" font-size="10" fill="#ef4444">No → 不走并行</text>
+    <line x1="470" y1="65" x2="540" y2="65" stroke="#ef4444" stroke-width="1.5"/>
+
+    <!-- Step 2 -->
+    <rect x="200" y="105" width="300" height="40" rx="20" fill="#8b5cf6"/><text x="350" y="130" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">表大小 ≥ min_parallel_table_scan_size ?</text>
+    <line x1="350" y1="145" x2="350" y2="165" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="365" y="159" font-size="10" fill="#10b981">Yes</text>
+    <text x="520" y="130" font-size="10" fill="#ef4444">No → 不走并行</text>
+    <line x1="500" y1="125" x2="570" y2="125" stroke="#ef4444" stroke-width="1.5"/>
+
+    <!-- Step 3 -->
+    <rect x="190" y="165" width="320" height="40" rx="20" fill="#f59e0b"/><text x="350" y="190" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">serial_cost &gt; parallel_cost + setup_cost ?</text>
+    <line x1="350" y1="205" x2="350" y2="225" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="365" y="219" font-size="10" fill="#10b981">Yes</text>
+    <text x="530" y="190" font-size="10" fill="#ef4444">No → 走串行</text>
+    <line x1="510" y1="185" x2="580" y2="185" stroke="#ef4444" stroke-width="1.5"/>
+
+    <!-- Step 4 -->
+    <rect x="180" y="225" width="340" height="40" rx="20" fill="#10b981"/><text x="350" y="250" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">max_parallel_workers_per_gather ≥ 1 ?</text>
+    <line x1="350" y1="265" x2="350" y2="285" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="365" y="279" font-size="10" fill="#10b981">Yes</text>
+    <text x="540" y="250" font-size="10" fill="#ef4444">No → 不走并行</text>
+    <line x1="520" y1="245" x2="590" y2="245" stroke="#ef4444" stroke-width="1.5"/>
+
+    <!-- Step 5 -->
+    <rect x="220" y="285" width="260" height="50" rx="8" fill="#1e293b"/><text x="350" y="307" text-anchor="middle" font-size="13" font-weight="700" fill="#10b981">选择并行计划</text>
+    <text x="350" y="325" text-anchor="middle" font-size="10" fill="#94a3b8">cost = scan_cost / (workers × efficiency) + setup_cost</text>
+
+    <!-- Arrow marker -->
+    <defs><marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#94a3b8"/></marker></defs>
+</svg>
+<p class="diagram-caption">图 2：优化器判断是否走并行的决策流程</p>
+</div>
+
+<h2 id="guc-table">四、GUC 完整参考表</h2>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>参数</th><th>类别</th><th>默认值</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>enable_parallel</code></td><td>总开关</td><td><code>off</code></td><td>并行查询全局开关，必须打开才能使用任何并行功能</td></tr>
+<tr><td><code>max_parallel_workers_per_gather</code></td><td>Worker</td><td><code>2</code></td><td>每个 Gather 节点的最大 Worker 数</td></tr>
+<tr><td><code>max_parallel_workers</code></td><td>Worker</td><td><code>8</code></td><td>整个实例同时并行 Worker 总数上限</td></tr>
+<tr><td><code>max_worker_processes</code></td><td>Worker</td><td><code>8</code></td><td>后台进程上限（含非并行的后台 Worker）</td></tr>
+<tr><td><code>parallel_leader_participation</code></td><td>Worker</td><td><code>off</code></td><td>Leader 是否也参与并行扫描</td></tr>
+<tr><td><code>parallel_setup_cost</code></td><td>Cost</td><td><code>1000</code></td><td>启动 Worker 的一次性 Cost 开销</td></tr>
+<tr><td><code>parallel_tuple_cost</code></td><td>Cost</td><td><code>0.05</code></td><td>每行从 Worker 传给 Leader 的 Cost</td></tr>
+<tr><td><code>min_parallel_table_scan_size</code></td><td>门槛</td><td><code>8MB</code></td><td>表至少要达到的大小才考虑并行扫描</td></tr>
+<tr><td><code>min_parallel_index_scan_size</code></td><td>门槛</td><td><code>512kB</code></td><td>索引至少要达到的大小才考虑并行索引扫描</td></tr>
+<tr><td><code>optimizer_enable_parallel_hashjoin</code></td><td>算子开关</td><td><code>on</code></td><td>是否允许 ORCA 生成并行 Hash Join</td></tr>
+<tr><td><code>optimizer_enable_parallel_hashagg</code></td><td>算子开关</td><td><code>on</code></td><td>是否允许 ORCA 生成并行 Hash Agg</td></tr>
+<tr><td><code>optimizer_enable_parallel_groupagg</code></td><td>算子开关</td><td><code>on</code></td><td>是否允许 ORCA 生成并行 Stream Agg</td></tr>
+<tr><td><code>optimizer_enable_parallel_append</code></td><td>算子开关</td><td><code>off</code></td><td>是否允许分区表的 Parallel Append（实验性）</td></tr>
+<tr><td><code>enable_parallel_semi_join</code></td><td>算子开关</td><td><code>on</code></td><td>是否允许并行 Semi Join</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="diagnose">五、诊断：为什么没走并行？</h2>
+
+<p>这可能是最常被问到的问题了。跑了个 EXPLAIN，发现没有 Parallel 字样，到底是哪里出了问题？</p>
+
+<p>按照下面这个排查清单一步步检查：</p>
+
+<ul class="checklist">
+    <li class="fail"><strong>Step 1</strong>：<code>enable_parallel</code> 是否为 ON？—— 最常见的原因就是忘了打开</li>
+    <li class="fail"><strong>Step 2</strong>：<code>max_parallel_workers_per_gather</code> 是否 ≥ 1？—— 如果设为 0，等于禁用</li>
+    <li class="warn"><strong>Step 3</strong>：表是否足够大？—— 检查 <code>pg_relation_size()</code> 是否 ≥ <code>min_parallel_table_scan_size</code></li>
+    <li class="warn"><strong>Step 4</strong>：是否使用了不支持并行的操作？—— 如带 VOLATILE 函数、CURSOR、CTE 写操作</li>
+    <li class="warn"><strong>Step 5</strong>：Cost 是否不划算？—— 试着把 <code>parallel_setup_cost</code> 调小看效果</li>
+    <li class="pass"><strong>Step 6</strong>：Worker 进程池是否耗尽？—— 检查 <code>max_worker_processes</code> 和当前活跃 Worker 数</li>
+</ul>
+
+<p>快速诊断 SQL：</p>
+
+<pre><code><span class="cm">-- 检查并行相关 GUC 的当前值</span>
+<span class="kw">SELECT</span> name, setting, unit, source
+<span class="kw">FROM</span> pg_settings
+<span class="kw">WHERE</span> name <span class="kw">LIKE</span> <span class="str">'%parallel%'</span>
+   <span class="kw">OR</span> name <span class="op">=</span> <span class="str">'enable_parallel'</span>
+   <span class="kw">OR</span> name <span class="op">=</span> <span class="str">'max_worker_processes'</span>
+<span class="kw">ORDER BY</span> name;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code><span class="cm">-- 检查表大小（是否达到并行门槛）</span>
+<span class="kw">SELECT</span> pg_size_pretty(pg_relation_size(<span class="str">'your_table'</span>)) <span class="kw">AS</span> table_size,
+       pg_size_pretty(pg_total_relation_size(<span class="str">'your_table'</span>)) <span class="kw">AS</span> total_size;
+</code><span class="lang-label">SQL</span></pre>
+
+<div class="info-box note">
+    <p class="info-title">EXPLAIN (VERBOSE) 的秘密</p>
+    <p>用 <code>EXPLAIN (VERBOSE, COSTS ON)</code> 可以看到详细的 Cost 估算。如果并行方案的 Cost 高于串行方案，优化器自然不会选择它。对比两种方案的 Cost 可以帮你定位到底是哪个参数需要调整。</p>
+</div>
+
+<h2 id="case1">六、实战案例一：大表全表扫描</h2>
+
+<p>场景：1 亿行的事实表，需要做全表 COUNT。</p>
+
+<h3>调优前（串行）</h3>
+
+<pre><code><span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="kw">OFF</span>;
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT COUNT</span>(*) <span class="kw">FROM</span> fact_sales;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                      QUERY PLAN
+------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Aggregate
+               -> Seq Scan on fact_sales
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<h3>调优后（并行）</h3>
+
+<pre><code><span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> max_parallel_workers_per_gather <span class="op">=</span> <span class="num">4</span>;
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT COUNT</span>(*) <span class="kw">FROM</span> fact_sales;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                         QUERY PLAN
+-----------------------------------------------------------------
+ Finalize Aggregate
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial Aggregate
+               -> Gather (workers: 4)
+                     -> Partial Aggregate
+                           -> Parallel Seq Scan on fact_sales
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<div class="chart-container">
+    <div class="chart-title">全表 COUNT(*) — 1 亿行事实表（6 Segments）</div>
+    <div class="bar-chart">
+        <div class="bar-row">
+            <span class="bar-label">串行 Seq Scan</span>
+            <div class="bar-track"><div class="bar-fill serial" style="width:100%">~12s</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">2 Workers 并行</span>
+            <div class="bar-track"><div class="bar-fill parallel" style="width:55%">~6.5s</div></div>
+        </div>
+        <div class="bar-row">
+            <span class="bar-label">4 Workers 并行</span>
+            <div class="bar-track"><div class="bar-fill parallel-4" style="width:32%">~3.8s</div></div>
+        </div>
+    </div>
+    <p style="font-size:.85em;color:var(--text-light);margin-top:8px;text-align:center">* 示意数据，实际性能取决于硬件配置和数据分布</p>
+</div>
+
+<h2 id="case2">七、实战案例二：Join 查询加速</h2>
+
+<p>场景：大表 Join 小维度表，典型的星型模型查询。</p>
+
+<pre><code><span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> max_parallel_workers_per_gather <span class="op">=</span> <span class="num">2</span>;
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> d.region, <span class="kw">SUM</span>(f.amount)
+<span class="kw">FROM</span> fact_orders f
+<span class="kw">JOIN</span> dim_customer d <span class="kw">ON</span> f.cust_id <span class="op">=</span> d.id
+<span class="kw">GROUP BY</span> d.region;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                                QUERY PLAN
+---------------------------------------------------------------------------
+ Finalize HashAggregate
+   Group Key: d.region
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial HashAggregate
+               Group Key: d.region
+               -> Gather (workers: 2)
+                     -> Partial HashAggregate
+                           Group Key: d.region
+                           -> Parallel Hash Join
+                                 Hash Cond: (f.cust_id = d.id)
+                                 -> Parallel Seq Scan on fact_orders f
+                                 -> Parallel Hash
+                                       -> Broadcast Workers (segworkers: 6x3)
+                                             -> Seq Scan on dim_customer d
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>这里发生了几件事：</p>
+<ol>
+    <li>大表 <code>fact_orders</code> 用 Parallel Seq Scan 被多个 Worker 并行扫描</li>
+    <li>小表 <code>dim_customer</code> 被 Broadcast 给所有 Worker</li>
+    <li>每个 Worker 在本地做 Hash Join + Partial Aggregate</li>
+    <li>Gather 汇聚后再做 Finalize Aggregate</li>
+</ol>
+
+<div class="info-box tip">
+    <p class="info-title">Join 的并行优化要点</p>
+    <p>并行 Hash Join 对大表 Join 小表最有效。如果两张表都很大，考虑增加 Worker 数或者使用 Redistribute Motion 而不是 Broadcast。</p>
+</div>
+
+<h2 id="case3">八、实战案例三：分区表聚合</h2>
+
+<p>场景：按月分区的订单表，查询最近 3 个月的汇总。</p>
+
+<pre><code><span class="kw">SET</span> enable_parallel <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> optimizer_enable_parallel_append <span class="op">=</span> <span class="kw">ON</span>;
+<span class="kw">SET</span> max_parallel_workers_per_gather <span class="op">=</span> <span class="num">4</span>;
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> date_trunc(<span class="str">'month'</span>, order_date) <span class="kw">AS</span> month,
+       <span class="kw">COUNT</span>(*), <span class="kw">SUM</span>(amount)
+<span class="kw">FROM</span> orders_partitioned
+<span class="kw">WHERE</span> order_date <span class="op">>=</span> <span class="str">'2025-01-01'</span>
+  <span class="kw">AND</span> order_date <span class="op">&lt;</span> <span class="str">'2025-04-01'</span>
+<span class="kw">GROUP BY</span> <span class="num">1</span>;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                                    QUERY PLAN
+---------------------------------------------------------------------------
+ Finalize HashAggregate
+   Group Key: (date_trunc('month', order_date))
+   -> Gather Motion 6:1  (slice1; segments: 6)
+         -> Partial HashAggregate
+               -> Gather (workers: 4)
+                     -> Partial HashAggregate
+                           -> Parallel Append
+                                 -> Parallel Seq Scan on orders_2025_01
+                                       Filter: (order_date >= ... AND ...)
+                                 -> Parallel Seq Scan on orders_2025_02
+                                       Filter: (order_date >= ... AND ...)
+                                 -> Parallel Seq Scan on orders_2025_03
+                                       Filter: (order_date >= ... AND ...)
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>注意看：虽然表有 12 个月分区，但 Partition Pruning 裁剪到只扫描 3 个分区。4 个 Worker 动态分配这 3 个分区的扫描任务。</p>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 200" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+    <rect width="700" height="200" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+    <text x="350" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="#1e293b">分区裁剪 + 并行扫描 = 双重加速</text>
+
+    <!-- 12 partitions -->
+    <g transform="translate(30,45)">
+        <text x="0" y="0" font-size="11" font-weight="600" fill="#64748b">12 个月分区：</text>
+        <rect x="0" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="24" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Jan</text>
+        <rect x="54" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="78" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Feb</text>
+        <rect x="108" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="132" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Mar</text>
+        <rect x="162" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="186" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Apr</text>
+        <rect x="216" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="240" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">May</text>
+        <rect x="270" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="294" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Jun</text>
+        <rect x="324" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="348" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Jul</text>
+        <rect x="378" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="402" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Aug</text>
+        <rect x="432" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="456" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Sep</text>
+        <rect x="486" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="510" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Oct</text>
+        <rect x="540" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="564" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Nov</text>
+        <rect x="594" y="10" width="48" height="30" rx="3" fill="#e2e8f0" stroke="#cbd5e1"/><text x="618" y="30" text-anchor="middle" font-size="9" fill="#94a3b8">Dec</text>
+    </g>
+
+    <!-- Pruning arrow -->
+    <text x="350" y="105" text-anchor="middle" font-size="12" font-weight="600" fill="#f59e0b">Partition Pruning: WHERE order_date BETWEEN Jan AND Mar</text>
+    <line x1="350" y1="110" x2="350" y2="125" stroke="#f59e0b" stroke-width="2" marker-end="url(#arr2)"/>
+
+    <!-- Pruned result -->
+    <g transform="translate(150,130)">
+        <rect x="0" y="0" width="100" height="40" rx="6" fill="#3b82f6"/><text x="50" y="25" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Jan (W1,W2)</text>
+        <rect x="115" y="0" width="100" height="40" rx="6" fill="#8b5cf6"/><text x="165" y="25" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Feb (W3,W4)</text>
+        <rect x="230" y="0" width="100" height="40" rx="6" fill="#10b981"/><text x="280" y="25" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Mar (W1..)</text>
+    </g>
+    <text x="350" y="190" text-anchor="middle" font-size="11" fill="#64748b">裁剪掉 9 个分区，4 个 Worker 并行扫描剩余 3 个</text>
+
+    <defs><marker id="arr2" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#f59e0b"/></marker></defs>
+</svg>
+<p class="diagram-caption">图 3：分区裁剪减少扫描量 + Worker 并行分摊剩余工作</p>
+</div>
+
+<h2 id="memory">九、内存与资源考量</h2>
+
+<p>并行查询不是"免费的午餐"——每个 Worker 都需要消耗额外的资源。</p>
+
+<h3>9.1 内存开销</h3>
+
+<div class="card-grid">
+    <div class="card">
+        <h4>work_mem 叠加</h4>
+        <p>每个 Worker 独立使用 <code>work_mem</code>。如果 work_mem = 256MB，4 个 Worker 就是 4 &times; 256MB = 1GB（每个 Segment！）。需要确保主机内存充足。</p>
+    </div>
+    <div class="card">
+        <h4>共享内存</h4>
+        <p>Parallel Hash Join 的 Hash 表通过 DSA（Dynamic Shared Area）在 Worker 之间共享。这减少了内存浪费，但 DSA 空间有上限。</p>
+    </div>
+    <div class="card">
+        <h4>连接数</h4>
+        <p>每个 Worker 是一个独立的后台进程。6 个 Segment &times; 4 Workers = 24 个额外进程。需要确保 <code>max_worker_processes</code> 足够。</p>
+    </div>
+    <div class="card">
+        <h4>I/O 带宽</h4>
+        <p>多个 Worker 同时读磁盘，I/O 带宽可能成为瓶颈。SSD 比 HDD 更适合并行查询，NVMe 效果最好。</p>
+    </div>
+</div>
+
+<h3>9.2 资源规划公式</h3>
+
+<div class="formula-box">
+    单节点最大并行内存 = segments_per_host &times; max_parallel_workers_per_gather &times; work_mem<br>
+    <span style="font-size:.85em;color:var(--text-light)">例：2 segments/host &times; 4 workers &times; 256MB = 2GB</span>
+</div>
+
+<div class="info-box warning">
+    <p class="info-title">OOM 风险</p>
+    <p>如果一台主机上跑了多个 Segment，每个 Segment 又启动多个 Worker，内存消耗会指数级增长。特别是在多查询并发场景下，务必做好内存规划。建议设置 <code>max_parallel_workers</code> 为 CPU 核数的一半，并监控实际内存使用。</p>
+</div>
+
+<h2 id="best">十、最佳实践总结</h2>
+
+<p>说了这么多，最后来个精简版的调优速查表：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>场景</th><th>建议配置</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>OLAP 大查询为主</td><td><code>workers=4, setup_cost=500</code></td><td>大数据量扫描，降低启动成本门槛</td></tr>
+<tr><td>混合负载 OLTP+OLAP</td><td><code>workers=2, setup_cost=1000</code></td><td>保守策略，避免资源争抢</td></tr>
+<tr><td>分区表大量分区</td><td>额外开启 <code>optimizer_enable_parallel_append</code></td><td>让 Worker 动态分配分区任务</td></tr>
+<tr><td>内存紧张</td><td>减少 <code>workers</code> 或调小 <code>work_mem</code></td><td>防止 OOM</td></tr>
+<tr><td>SSD / NVMe 存储</td><td>可适当增加 <code>workers</code></td><td>I/O 不是瓶颈，多 Worker 效果更明显</td></tr>
+<tr><td>只读报表查询</td><td><code>workers=4~8, leader_participation=on</code></td><td>充分利用所有执行资源</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="info-box tip">
+    <p class="info-title">调优三步走</p>
+    <p><strong>1. 先开开关</strong>：<code>SET enable_parallel = ON;</code> 然后跑 EXPLAIN 看效果。</p>
+    <p><strong>2. 调 Worker 数</strong>：从 2 开始，逐步增加到 4、8，对比实际执行时间。</p>
+    <p><strong>3. 调 Cost 参数</strong>：如果某些查询"该走并行却没走"，适当降低 <code>parallel_setup_cost</code> 和 <code>parallel_tuple_cost</code>。</p>
+</div>
+
+<p>下一章是本系列的最后一篇——<strong>深入 ORCA 并行计划的生成之路</strong>，面向想了解底层实现的技术爱好者。</p>
+
+<nav class="series-nav">
+    <h3>HashData Lightning 并行查询系列</h3>
+    <ul class="series-list">
+        <li class="upcoming">第一章：初识并行查询 — 从单线程到多 Worker 的性能飞跃</li>
+        <li class="upcoming">第二章：并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</li>
+        <li class="upcoming">第三章：并行 Join — 大表关联的并行加速</li>
+        <li class="upcoming">第四章：并行聚合与 UNION ALL — 分析查询的并行优化</li>
+        <li class="upcoming">第五章：分区表的并行查询 — Dynamic Scan 与 Partition Pruning</li>
+        <li class="current">&#10148; 第六章：并行查询调优实战指南（本文）</li>
+        <li class="upcoming">第七章（进阶）：深入 ORCA — 并行计划的生成之路</li>
+    </ul>
+</nav>
+
+</article>
+</div>
+<footer><div class="container"><p>HashData Lightning &middot; Built on Apache Cloudberry (Incubating)</p></div></footer>
+</body>
+</html>

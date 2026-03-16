@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HashData Lightning 并行查询系列（三）：并行 Join — 大表关联的并行加速</title>
+    <style>
+        :root{--primary:#2563eb;--primary-light:#dbeafe;--primary-dark:#1e40af;--accent:#f59e0b;--accent-light:#fef3c7;--bg:#fff;--bg-alt:#f8fafc;--text:#1e293b;--text-light:#64748b;--border:#e2e8f0;--code-bg:#1e293b;--code-text:#e2e8f0;--success:#10b981;--danger:#ef4444}
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);line-height:1.8;font-size:16px}
+        .hero{background:linear-gradient(135deg,#1e3a5f 0%,#2563eb 60%,#3b82f6 100%);color:#fff;padding:80px 0 60px;text-align:center;position:relative;overflow:hidden}
+        .hero::before{content:'';position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.05'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E") repeat}
+        .hero-content{position:relative;z-index:1;max-width:800px;margin:0 auto;padding:0 24px}
+        .hero .series-tag{display:inline-block;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.3);border-radius:20px;padding:4px 16px;font-size:14px;margin-bottom:20px;backdrop-filter:blur(4px)}
+        .hero h1{font-size:2.4em;font-weight:800;line-height:1.3;margin-bottom:16px;letter-spacing:-.02em}
+        .hero .subtitle{font-size:1.15em;opacity:.9;max-width:600px;margin:0 auto}
+        .container{max-width:860px;margin:0 auto;padding:0 24px}article{padding:48px 0 80px}
+        h2{font-size:1.65em;font-weight:700;margin:56px 0 20px;padding-bottom:12px;border-bottom:3px solid var(--primary);display:inline-block}
+        h3{font-size:1.25em;font-weight:600;margin:36px 0 12px;color:var(--primary-dark)}p{margin:12px 0}ul,ol{margin:12px 0 12px 24px}li{margin:6px 0}
+        a{color:var(--primary);text-decoration:none}a:hover{text-decoration:underline}
+        pre{background:var(--code-bg);color:var(--code-text);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:14px;line-height:1.7;position:relative}
+        pre .lang-label{position:absolute;top:8px;right:12px;font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em}
+        code{font-family:"JetBrains Mono","Fira Code","SF Mono",Menlo,Consolas,monospace}
+        p code,li code{background:#f1f5f9;padding:2px 6px;border-radius:4px;font-size:.9em;color:#c2410c}
+        .kw{color:#c084fc;font-weight:600}.str{color:#86efac}.num{color:#fbbf24}.cm{color:#64748b;font-style:italic}.op{color:#94a3b8}
+        .info-box{border-radius:10px;padding:20px 24px;margin:20px 0;border-left:4px solid}
+        .info-box.tip{background:#f0fdf4;border-color:var(--success)}.info-box.tip .info-title{color:#166534}
+        .info-box.warning{background:var(--accent-light);border-color:var(--accent)}.info-box.warning .info-title{color:#92400e}
+        .info-box.note{background:var(--primary-light);border-color:var(--primary)}.info-box.note .info-title{color:var(--primary-dark)}
+        .info-title{font-weight:700;margin-bottom:6px;font-size:.95em}.info-box p{margin:4px 0;font-size:.95em}
+        .table-wrap{overflow-x:auto;margin:20px 0;border-radius:10px;border:1px solid var(--border)}
+        table{width:100%;border-collapse:collapse;font-size:.92em}thead{background:var(--bg-alt)}
+        th{text-align:left;padding:12px 16px;font-weight:600;border-bottom:2px solid var(--border);white-space:nowrap}
+        td{padding:10px 16px;border-bottom:1px solid var(--border)}tr:last-child td{border-bottom:none}tr:hover{background:#f8fafc}
+        td code{background:#f1f5f9;padding:1px 5px;border-radius:3px;font-size:.9em;color:#c2410c;white-space:nowrap}
+        .diagram-wrap{margin:28px 0;text-align:center}.diagram-wrap svg{max-width:100%;height:auto}
+        .diagram-caption{font-size:.88em;color:var(--text-light);margin-top:10px}
+        .chart-container{margin:28px 0;padding:24px;background:var(--bg-alt);border-radius:12px;border:1px solid var(--border)}
+        .chart-title{font-weight:600;font-size:1.05em;margin-bottom:16px;text-align:center}
+        .bar-chart{width:100%}.bar-row{display:flex;align-items:center;margin:10px 0}
+        .bar-label{width:180px;flex-shrink:0;font-size:.9em;text-align:right;padding-right:12px;font-weight:500}
+        .bar-track{flex:1;height:32px;background:#e2e8f0;border-radius:6px;overflow:hidden}
+        .bar-fill{height:100%;border-radius:6px;display:flex;align-items:center;padding:0 10px;color:#fff;font-size:13px;font-weight:600;white-space:nowrap}
+        .bar-fill.serial{background:linear-gradient(90deg,#94a3b8,#64748b)}
+        .bar-fill.parallel{background:linear-gradient(90deg,#3b82f6,#2563eb)}
+        .bar-fill.parallel-4{background:linear-gradient(90deg,#10b981,#059669)}
+        .compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin:24px 0}
+        .compare-card{border:1px solid var(--border);border-radius:10px;padding:20px;background:var(--bg)}
+        .compare-card h4{margin:0 0 12px;display:flex;align-items:center;gap:8px}
+        .badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;font-weight:600}
+        .badge.off{background:#fee2e2;color:#991b1b}.badge.on{background:#dcfce7;color:#166534}
+        .toc{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px 28px;margin:32px 0}
+        .toc h3{margin:0 0 12px;color:var(--text);font-size:1.1em}.toc ol{margin:0;padding-left:20px}.toc li{margin:6px 0;font-size:.95em}
+        .toc a{color:var(--text)}.toc a:hover{color:var(--primary)}
+        .series-nav{background:var(--bg-alt);border:1px solid var(--border);border-radius:10px;padding:24px;margin-top:48px}
+        .series-nav h3{margin:0 0 12px}.series-list{list-style:none;margin:0;padding:0}
+        .series-list li{padding:8px 12px;margin:4px 0;border-radius:6px;font-size:.95em}
+        .series-list li.current{background:var(--primary-light);font-weight:600;color:var(--primary-dark)}
+        .series-list li.upcoming{color:var(--text-light)}
+        footer{text-align:center;padding:40px 0;color:var(--text-light);font-size:.88em;border-top:1px solid var(--border)}
+        @media(max-width:640px){.hero h1{font-size:1.6em}.compare-grid{grid-template-columns:1fr}.bar-label{width:120px;font-size:.82em}pre{font-size:12.5px;padding:14px 16px}}
+    </style>
+</head>
+<body>
+
+<header class="hero">
+    <div class="hero-content">
+        <span class="series-tag">HashData Lightning 并行查询系列 &middot; 第三章</span>
+        <h1>并行 Join：大表关联的并行加速</h1>
+        <p class="subtitle">Inner / Left / Semi / Anti Semi — 五种 Join 类型的并行执行策略与实际 EXPLAIN 示例。</p>
+    </div>
+</header>
+
+<div class="container">
+<article>
+
+<nav class="toc">
+    <h3>本文目录</h3>
+    <ol>
+        <li><a href="#why">为什么 Join 是性能关键</a></li>
+        <li><a href="#how">Parallel Hash Join 工作原理</a></li>
+        <li><a href="#types">五种 Join 类型的并行执行</a></li>
+        <li><a href="#motion">数据重分布与 Motion 模式</a></li>
+        <li><a href="#full-join">Full Outer Join 的特殊情况</a></li>
+        <li><a href="#limits">限制与注意事项</a></li>
+        <li><a href="#perf">性能对比</a></li>
+        <li><a href="#summary">小结</a></li>
+    </ol>
+</nav>
+
+<h2 id="why">一、为什么 Join 是性能关键</h2>
+
+<p>分析查询中最耗时的操作往往不是扫描，而是 <strong>Join</strong>。一个典型的报表查询可能会 Join 4~5 张表，每张几百万行。在传统模式下，每个 Segment 用一个进程做 Hash Join，大量 CPU 闲置。</p>
+
+<p>Lightning 支持 <strong>Parallel Hash Join</strong>——多个 Worker <strong>共享同一个 Hash Table</strong>，协作完成 Build 和 Probe 两个阶段。</p>
+
+<h2 id="how">二、Parallel Hash Join 工作原理</h2>
+
+<div class="diagram-wrap">
+<svg viewBox="0 0 700 260" xmlns="http://www.w3.org/2000/svg" style="font-family:-apple-system,sans-serif">
+  <rect width="700" height="260" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="350" y="24" text-anchor="middle" font-size="14" font-weight="700" fill="#1e293b">Parallel Hash Join 两阶段模型</text>
+
+  <!-- Phase 1: Build -->
+  <rect x="30" y="45" width="300" height="190" rx="8" fill="#fff" stroke="#8b5cf6" stroke-width="2"/>
+  <text x="180" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#6d28d9">Phase 1: Build（构建共享 Hash Table）</text>
+  <rect x="55" y="85" width="70" height="30" rx="4" fill="#ddd6fe"/><text x="90" y="105" text-anchor="middle" font-size="10" fill="#6d28d9">W0 扫描</text>
+  <rect x="140" y="85" width="70" height="30" rx="4" fill="#ddd6fe"/><text x="175" y="105" text-anchor="middle" font-size="10" fill="#6d28d9">W1 扫描</text>
+  <rect x="225" y="85" width="70" height="30" rx="4" fill="#ddd6fe"/><text x="260" y="105" text-anchor="middle" font-size="10" fill="#6d28d9">W2 扫描</text>
+  <text x="180" y="137" text-anchor="middle" font-size="10" fill="#64748b">Workers 并行扫描 Build 侧（小表）</text>
+  <rect x="80" y="150" width="200" height="40" rx="6" fill="#8b5cf6"/>
+  <text x="180" y="172" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Shared Hash Table</text>
+  <text x="180" y="186" text-anchor="middle" font-size="9" fill="#ddd6fe">DSM 共享内存</text>
+  <text x="180" y="225" text-anchor="middle" font-size="10" fill="#64748b">所有 Worker 协作往同一个 Hash Table 插入</text>
+
+  <!-- Arrow -->
+  <text x="350" y="150" text-anchor="middle" font-size="28" fill="#94a3b8">&#8594;</text>
+
+  <!-- Phase 2: Probe -->
+  <rect x="370" y="45" width="300" height="190" rx="8" fill="#fff" stroke="#10b981" stroke-width="2"/>
+  <text x="520" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="#166534">Phase 2: Probe（并行探测）</text>
+  <rect x="395" y="85" width="70" height="30" rx="4" fill="#dcfce7"/><text x="430" y="105" text-anchor="middle" font-size="10" fill="#166534">W0 探测</text>
+  <rect x="480" y="85" width="70" height="30" rx="4" fill="#dcfce7"/><text x="515" y="105" text-anchor="middle" font-size="10" fill="#166534">W1 探测</text>
+  <rect x="565" y="85" width="70" height="30" rx="4" fill="#dcfce7"/><text x="600" y="105" text-anchor="middle" font-size="10" fill="#166534">W2 探测</text>
+  <text x="520" y="137" text-anchor="middle" font-size="10" fill="#64748b">Workers 并行扫描 Probe 侧（大表）</text>
+  <rect x="420" y="150" width="200" height="40" rx="6" fill="#10b981"/>
+  <text x="520" y="172" text-anchor="middle" font-size="12" font-weight="600" fill="#fff">Lookup Hash Table</text>
+  <text x="520" y="186" text-anchor="middle" font-size="9" fill="#dcfce7">只读，无竞争</text>
+  <text x="520" y="225" text-anchor="middle" font-size="10" fill="#64748b">每个 Worker 独立从 Probe 侧取行，查 Hash Table</text>
+</svg>
+<p class="diagram-caption">图 1：Build 阶段多 Worker 协作构建共享 Hash Table，Probe 阶段多 Worker 并行探测（只读无竞争）</p>
+</div>
+
+<h2 id="types">三、五种 Join 类型的并行执行</h2>
+
+<p>Lightning 支持以下五种 Join 类型的并行执行：</p>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>Join 类型</th><th>SQL 语法</th><th>并行计划节点</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>Inner Join</td><td><code>JOIN</code></td><td><code>Parallel Hash Join</code></td><td>两侧都匹配的行</td></tr>
+<tr><td>Left Outer Join</td><td><code>LEFT JOIN</code></td><td><code>Parallel Hash Left Join</code></td><td>左侧全保留，右侧匹配</td></tr>
+<tr><td>Semi Join</td><td><code>WHERE EXISTS</code></td><td><code>Parallel Hash Join</code> + 去重</td><td>左侧存在匹配即可</td></tr>
+<tr><td>Anti Semi Join</td><td><code>WHERE NOT IN</code></td><td><code>Hash Left Anti Semi (Not-In) Join</code></td><td>左侧不存在匹配的行</td></tr>
+<tr><td>Right Join</td><td><code>RIGHT JOIN</code></td><td><code>Parallel Hash Left Join</code>（交换两侧）</td><td>内部转换为 Left Join</td></tr>
+</tbody>
+</table>
+</div>
+
+<h3>3.1 Inner Hash Join</h3>
+
+<pre><code><span class="kw">CREATE TABLE</span> t1(a <span class="kw">int</span>, b <span class="kw">int</span>) <span class="kw">WITH</span>(parallel_workers=<span class="num">2</span>) <span class="kw">DISTRIBUTED BY</span> (a);
+<span class="kw">CREATE TABLE</span> t2(c <span class="kw">int</span>, d <span class="kw">int</span>) <span class="kw">WITH</span>(parallel_workers=<span class="num">2</span>) <span class="kw">DISTRIBUTED BY</span> (c);
+<span class="cm">-- t1: 100 行, t2: 30000 行</span>
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">JOIN</span> t2 <span class="kw">ON</span> t1.a = t2.c;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> Parallel Hash Join
+         Hash Cond: (t2.c = t1.a)
+         -> Parallel Seq Scan on t2
+         -> Parallel Hash
+               -> Parallel Seq Scan on t1
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>小表 t1 做 Build 侧构建 Hash Table，大表 t2 做 Probe 侧并行探测。</p>
+
+<h3>3.2 Left Outer Join</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">LEFT JOIN</span> t2 <span class="kw">ON</span> t1.a = t2.c;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> Parallel Hash Left Join
+         Hash Cond: (t1.a = t2.c)
+         -> Parallel Seq Scan on t1
+         -> Parallel Hash
+               -> Parallel Seq Scan on t2
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>注意 Left Join 中<strong>左表做 Probe 侧</strong>（需要保留所有行），右表做 Build 侧。</p>
+
+<h3>3.3 Semi Join (EXISTS)</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">WHERE EXISTS</span> (<span class="kw">SELECT</span> <span class="num">1</span> <span class="kw">FROM</span> t2 <span class="kw">WHERE</span> t2.c = t1.a);
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> HashAggregate
+         Group Key: (RowIdExpr)
+         -> Redistribute Motion 6:6
+               -> Parallel Hash Join
+                     Hash Cond: (t2.c = t1.a)
+                     -> Parallel Seq Scan on t2
+                     -> Parallel Hash
+                           -> Parallel Seq Scan on t1
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>Semi Join 的特殊之处：Join 之后需要用 <code>HashAggregate</code> 去重，确保左表每行最多出现一次。</p>
+
+<h3>3.4 Anti Semi Join (NOT IN)</h3>
+
+<pre><code><span class="kw">CREATE TABLE</span> t3_null(c2 <span class="kw">int</span>) <span class="kw">DISTRIBUTED RANDOMLY</span>;
+<span class="kw">INSERT INTO</span> t3_null <span class="kw">VALUES</span> (<span class="num">1</span>),(<span class="num">2</span>),(<span class="num">3</span>),(<span class="kw">null</span>),(<span class="num">5</span>);
+
+<span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>)
+<span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">WHERE</span> a <span class="kw">NOT IN</span> (<span class="kw">SELECT</span> c2 <span class="kw">FROM</span> t3_null);
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+---------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> Hash Left Anti Semi (Not-In) Join
+         Hash Cond: (t1.a = t3_null.c2)
+         -> Parallel Seq Scan on t1
+         -> Hash
+               -> Broadcast Motion 3:6
+                     -> Seq Scan on t3_null
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<div class="info-box warning">
+    <div class="info-title">NOT IN 与 NULL 值</div>
+    <p>当子查询结果中包含 NULL 时，<code>NOT IN</code> 的语义是"如果子查询有 NULL，则所有行都不满足"。因此优化器需要用特殊的 <code>Anti Semi (Not-In)</code> 算子来正确处理 NULL 语义，并通过 Broadcast 确保每个 Worker 都能看到完整的子查询结果。</p>
+</div>
+
+<h3>3.5 Right Join</h3>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">RIGHT JOIN</span> t2 <span class="kw">ON</span> t1.a = t2.c;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Gather Motion 6:1  (slice1; segments: 6)
+   -> Parallel Hash Left Join
+         Hash Cond: (t2.c = t1.a)
+         -> Parallel Seq Scan on t2
+         -> Parallel Hash
+               -> Parallel Seq Scan on t1
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<p>Right Join 被优化器内部<strong>翻转为 Left Join</strong>（交换左右两侧），复用同一套 Parallel Hash Left Join 实现。</p>
+
+<h2 id="motion">四、数据重分布与 Motion 模式</h2>
+
+<p>在 MPP 环境中，两张表的分布键可能不一样。Join 之前需要通过 <strong>Motion</strong> 节点重新分布数据。并行模式下有三种 Motion 模式：</p>
+
+<div class="compare-grid">
+    <div class="compare-card">
+        <h4>相同分布键 Join</h4>
+        <pre style="font-size:12px;margin:0"><code>t1.a = t2.c (两表都按对应列分布)
+
+-> Parallel Hash Join
+     -> Parallel Seq Scan on t2
+     -> Parallel Hash
+           -> Parallel Seq Scan on t1
+
+<strong>无 Motion</strong> — 最高效</code></pre>
+    </div>
+    <div class="compare-card">
+        <h4>不同分布键 Join</h4>
+        <pre style="font-size:12px;margin:0"><code>t1.b = t2.c (t1 按 a 分布，Join 用 b)
+
+-> Parallel Hash Join
+     -> Parallel Seq Scan on t2
+     -> Parallel Hash
+           -> <strong>Redistribute Motion 6:6</strong>
+                 -> Parallel Seq Scan on t1
+
+需要重分布一侧数据</code></pre>
+    </div>
+</div>
+
+<div class="compare-grid">
+    <div class="compare-card">
+        <h4>大小表 Join（Broadcast）</h4>
+        <pre style="font-size:12px;margin:0"><code>小表广播到所有 Worker
+
+-> Parallel Hash Join
+     -> Parallel Seq Scan on t2
+     -> Parallel Hash
+           -> <strong>Broadcast Workers Motion 6:6</strong>
+                 -> Parallel Seq Scan on t1_small
+
+小表复制到每个 Worker</code></pre>
+    </div>
+    <div class="compare-card" style="display:flex;flex-direction:column;justify-content:center">
+        <div class="info-box tip" style="margin:0">
+            <div class="info-title">优化器如何选择？</div>
+            <p>优化器根据代价模型自动选择：相同分布键 → 无 Motion；不同分布键 → Redistribute 较小的一侧；大小表差异大 → Broadcast 小表。</p>
+        </div>
+    </div>
+</div>
+
+<h2 id="full-join">五、Full Outer Join 的特殊情况</h2>
+
+<pre><code><span class="kw">EXPLAIN</span> (<span class="kw">COSTS OFF</span>) <span class="kw">SELECT</span> * <span class="kw">FROM</span> t1 <span class="kw">FULL JOIN</span> t2 <span class="kw">ON</span> t1.a = t2.c;
+</code><span class="lang-label">SQL</span></pre>
+
+<pre><code>                          QUERY PLAN
+--------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   -> Hash Full Join
+         Hash Cond: (t2.c = t1.a)
+         -> Seq Scan on t2
+         -> Hash
+               -> Seq Scan on t1
+</code><span class="lang-label">EXPLAIN</span></pre>
+
+<div class="info-box note">
+    <div class="info-title">Full Join 不支持并行</div>
+    <p>注意 <code>segments: 3</code>（而不是 6）和 <code>Seq Scan</code>（而不是 Parallel Seq Scan）——这说明 Full Outer Join <strong>降级为了串行执行</strong>。这是因为 Full Join 需要同时保留两侧的不匹配行，在共享 Hash Table 的并行模型下正确性难以保证。这是目前的一个限制。</p>
+</div>
+
+<h2 id="limits">六、限制与注意事项</h2>
+
+<ul>
+    <li><strong>不支持 Nested Loop Join 的 inner child</strong>——并行扫描是非可重入的（Non-rewindable），而 NL Join 需要对 inner 侧反复扫描。因此并行算子不会出现在 NL Join 的内侧。</li>
+    <li><strong>Full Outer Join 不支持并行</strong>——如上所述，会降级为串行。</li>
+    <li><strong>NOT IN 子查询注意 NULL</strong>——包含 NULL 时语义特殊，优化器会用 Broadcast + Anti Semi 处理。</li>
+</ul>
+
+<h3>GUC 控制参数</h3>
+
+<div class="table-wrap">
+<table>
+<thead><tr><th>参数</th><th>默认值</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>optimizer_enable_parallel_hashjoin</code></td><td><code>on</code></td><td>总开关：是否允许并行 Hash Join</td></tr>
+<tr><td><code>enable_parallel_semi_join</code></td><td><code>on</code></td><td>是否允许并行 Semi Join</td></tr>
+<tr><td><code>enable_parallel_dedup_semi_join</code></td><td><code>on</code></td><td>去重式并行 Semi Join</td></tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="perf">七、性能对比</h2>
+
+<div class="chart-container">
+    <div class="chart-title">Inner Hash Join 耗时对比 — t1(1K) JOIN t2(30K)</div>
+    <div class="bar-chart">
+        <div class="bar-row"><span class="bar-label">Hash Join (串行)</span><div class="bar-track"><div class="bar-fill serial" style="width:100%">~450 ms</div></div></div>
+        <div class="bar-row"><span class="bar-label">Parallel (2 Workers)</span><div class="bar-track"><div class="bar-fill parallel" style="width:52%">~230 ms</div></div></div>
+        <div class="bar-row"><span class="bar-label">Parallel (4 Workers)</span><div class="bar-track"><div class="bar-fill parallel-4" style="width:30%">~135 ms</div></div></div>
+    </div>
+    <p style="font-size:.82em;color:#64748b;text-align:center;margin-top:12px">* 示意数据，实际加速比取决于表大小、Hash Table 是否放得进内存等因素</p>
+</div>
+
+<h2 id="summary">八、小结</h2>
+
+<ol>
+    <li><strong>Parallel Hash Join</strong> 通过共享 Hash Table 实现了 Build 和 Probe 两阶段的全并行。</li>
+    <li>支持 <strong>Inner / Left / Semi / Anti Semi / Right</strong> 五种 Join 类型（Right 内部转为 Left）。</li>
+    <li>数据重分布有三种模式：无 Motion（最优）、Redistribute、Broadcast。</li>
+    <li>Full Outer Join 暂不支持并行，会降级为串行执行。</li>
+    <li>并行 Join 不能用于 Nested Loop Join 的 inner child。</li>
+</ol>
+
+<p>下一章我们看<strong>并行聚合</strong>——GROUP BY、COUNT(*)、UNION ALL 在并行模式下是怎么两阶段执行的。</p>
+
+<nav class="series-nav">
+    <h3>HashData Lightning 并行查询系列</h3>
+    <ul class="series-list">
+        <li class="upcoming">第一章：初识并行查询 — 从单线程到多 Worker 的性能飞跃</li>
+        <li class="upcoming">第二章：并行扫描全家桶 — Seq Scan / Index Scan / Index Only Scan / Bitmap Scan</li>
+        <li class="current">&#10148; 第三章：并行 Join — 大表关联的并行加速（本文）</li>
+        <li class="upcoming">第四章：并行聚合与 UNION ALL — 分析查询的并行优化</li>
+        <li class="upcoming">第五章：分区表的并行查询 — Dynamic Scan 与 Partition Pruning</li>
+        <li class="upcoming">第六章：并行查询调优实战指南</li>
+        <li class="upcoming">第七章（进阶）：深入 ORCA — 并行计划的生成之路</li>
+    </ul>
+</nav>
+
+</article>
+</div>
+
+<footer><div class="container"><p>HashData Lightning &middot; Built on Apache Cloudberry (Incubating)</p></div></footer>
+</body>
+</html>
